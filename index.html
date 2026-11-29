@@ -1507,6 +1507,9 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       if(st === YT_STATE.PLAYING){
         ytResume.armed = true; // the start position (if any) has been applied by now
         ytCCOnPlaying();
+        // Oynatma (yeniden) başlarken altyazı kapalıysa tekrar söndür: Ayarlar'dan kapatınca video
+        // duraklıydı, YouTube devam ederken altyazıyı geri getirebiliyor.
+        if(!appSettings.ytCC && ytLastState !== YT_STATE.PLAYING) ytAfterSeekCC();
         if(ytLastState !== YT_STATE.PLAYING && ytLastState !== YT_STATE.BUFFERING){
           clearTimeout(userScrollDebounce); userScrolling = false; scrollToActiveLine(true);
         }
@@ -1556,6 +1559,9 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
           }catch(err){}
         }, 700);
       }else{
+        // Seçili altyazı kaydını da boşalt: yalnızca modülü kaldırmak, video duraklatılmışken
+        // (Ayarlar açıkken video durur) ekrandaki altyazıyı her zaman söndürmüyor.
+        try{ ytPlayer.setOption('captions','track',{}); }catch(err){}
         ytPlayer.unloadModule('captions');
       }
     }catch(err){}
@@ -1596,6 +1602,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     updateCCUI();
     persistAppSettings();
     ytApplyCC(!quiet);
+    if(!appSettings.ytCC) ytAfterSeekCC(); // kapatırken kısa süre izle: YouTube modülü geri yüklerse hemen söndür
     if(!quiet) showToast(appSettings.ytCC ? 'Altyazı: açık' : 'Altyazı: kapalı');
   }
   ccBtn.addEventListener('click', ()=> setYtCC(!appSettings.ytCC));
