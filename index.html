@@ -203,7 +203,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   }
   .seek-hud.on{ opacity:1; }
   .speed-bubble{
-    position:absolute; left:50%; bottom:14px; width:46px; height:46px; border-radius:50%; z-index:6;
+    position:absolute; left:50%; bottom:3px; width:46px; height:46px; border-radius:50%; z-index:6;
     touch-action:none; -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent;
     align-items:center; justify-content:center; color:#fff; font-size:12px; font-weight:700;
     text-shadow:0 1px 3px rgba(0,0,0,.6);
@@ -4762,7 +4762,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     let pid = null, sx = 0, sy = 0, st = 0, fired = false;
     // Horizontal scrub: while the finger stays down the video keeps winding in that direction;
     // the further the finger is from where scrubbing began, the faster it goes (4 → 80 s/s).
-    let scrubbing = false, baseX = 0, dir = 1, dxNow = 0, seekT = 0, lastTs = 0, lastSeekAt = 0, raf = 0, hudT = 0;
+    let wasPlaying = false, scrubbing = false, baseX = 0, dir = 1, dxNow = 0, seekT = 0, lastTs = 0, lastSeekAt = 0, raf = 0, hudT = 0;
     function scrubTick(now){
       if(!scrubbing) return;
       const dt = Math.min(0.1, (now - lastTs) / 1000); lastTs = now;
@@ -4779,6 +4779,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       scrubbing = true; fired = true;
       baseX = e.clientX; dir = dx > 0 ? 1 : -1; dxNow = 0;
       seekT = getCurrentTime(); lastTs = performance.now(); lastSeekAt = 0;
+      wasPlaying = !isPaused(); // sarma bitince önceki durum (oynuyor/duruyor) aynen korunur
       clearTimeout(hudT); hud.classList.add('on');
       if(navigator.vibrate) try{ navigator.vibrate(6); }catch(err){}
       raf = requestAnimationFrame(scrubTick);
@@ -4788,6 +4789,17 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       scrubbing = false; cancelAnimationFrame(raf);
       ytSeek(seekT, true);          // commit the exact final position
       ytResume.armed = true;
+      // Sarma bitince eski duruma dön: oynuyorduysa oynamaya, duruyorduysa durmaya devam
+      const keep = wasPlaying;
+      ytIntendPlay = keep;
+      [120, 450].forEach(ms=> setTimeout(()=>{
+        if(scrubbing || !ytReady || dictPauseLock) return;
+        try{
+          const stt = ytPlayer.getPlayerState();
+          if(keep){ if(stt !== YT_STATE.PLAYING && stt !== YT_STATE.BUFFERING) ytPlayer.playVideo(); }
+          else if(stt === YT_STATE.PLAYING || stt === YT_STATE.BUFFERING) ytPlayer.pauseVideo();
+        }catch(err){}
+      }, ms));
       hudT = setTimeout(()=> hud.classList.remove('on'), 450);
       schedulePlayFabIdle();
     }
