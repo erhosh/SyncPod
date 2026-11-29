@@ -174,6 +174,44 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     body.podcast-focus .bottom-bar{ display:none; }
   }
 
+  /* ===== Landscape video: "sinema" görünümü =====
+     Video tam ekran, sözler gizli. Ekranda aşağı kaydır (ya da köşedeki düğme) → sözler
+     eskiden bıraktığın ölçüde yan tarafta açılır; videoyu yukarı kaydır → tekrar tam ekran. */
+  html,body{ overscroll-behavior:none; }
+  .video-gesture, .lrc-toggle{ display:none; }
+  .video-gesture{
+    position:absolute; inset:0; z-index:4; background:transparent; touch-action:none;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+  }
+  .lrc-toggle{
+    position:absolute; left:8px; bottom:8px; z-index:6; width:40px; height:40px; padding:0;
+    border:none; border-radius:0; background:transparent; box-shadow:none;
+    color:#fff; align-items:center; justify-content:center; cursor:pointer; opacity:.5;
+    -webkit-appearance:none; appearance:none;
+  }
+  .lrc-toggle svg{
+    width:24px; height:24px; display:block; fill:none; stroke:currentColor; stroke-width:2;
+    stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 0 2px rgba(0,0,0,.7));
+  }
+  .lrc-toggle:active{ opacity:1; }
+  .immersive-toggle{ padding:0; }
+  .immersive-toggle svg{
+    width:18px; height:18px; display:block; fill:none; stroke:currentColor; stroke-width:2;
+    stroke-linecap:round; stroke-linejoin:round;
+  }
+  .readout-body.no-anim .lyric-text,
+  .readout-body.no-anim .lyric-line{ transition:none !important; }
+  @keyframes lrcIn{ from{opacity:0;} to{opacity:1;} }
+  @media (orientation:landscape){
+    body.video-focus.mode-video .video-gesture{ display:block; }
+    body.video-focus.mode-video .lrc-toggle{ display:flex; }
+    body.video-focus.video-cinema .stage > main,
+    body.video-focus.video-cinema .splitter{ display:none !important; }
+    body.video-focus.video-cinema .video-wrap.show{ flex:1 1 100%; padding:0; }
+    body.video-focus.video-cinema .video-frame-box{ border:none; border-radius:0; }
+    body.video-focus.mode-video:not(.video-cinema) .stage > main{ animation:lrcIn .14s ease-out; }
+  }
+
   /* Safe-area gap: fullscreen/focus mode covers the entire screen, including the area
      a rounded corner or camera cutout would normally sit behind app/browser chrome.
      env(safe-area-inset-*) reports the real notch/corner geometry when the device has
@@ -900,13 +938,15 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     <div class="video-frame-box">
       <div id="ytPlayer"></div>
       <div class="video-empty" id="videoEmpty">☰ menüsünden bir YouTube linki ve söz (.lrc) dosyası ekle.</div>
+      <div class="video-gesture" id="videoGesture"></div>
+      <button class="lrc-toggle" id="lrcToggleBtn" title="Sözleri aç (ya da ekranı aşağı kaydır)" aria-label="Sözleri aç"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </div>
   <div class="splitter" id="videoSplitter"><div class="splitter-grip"></div></div>
 
   <main>
     <div class="readout">
-      <button class="immersive-toggle" id="focusToggleBtn" title="Sade görünüm">⛶</button>
+      <button class="immersive-toggle" id="focusToggleBtn" title="Sade görünüm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
       <div class="readout-body" id="readoutBody">
         <div class="empty-state" id="emptyState">
           ▸ Sol alttaki ☰ menüsünden ses ve<br>söz (.lrc) dosyalarını ekle.<br><br>
@@ -1262,6 +1302,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   // lineEls[idx] for an index outside the rendered window correctly yields undefined.
   let lineEls = [];
   let currentLineIdx = -1;
+  let lyricsCollapsed = false; // true while the lyrics pane is hidden (landscape video "cinema" view)
   // ===== Virtualized LRC rendering =====
   // Long files (multi-hour videos with 100+ page LRCs, sometimes tens of thousands of
   // lines) used to be rendered as one giant DOM tree — every line AND every word inside
@@ -2326,6 +2367,9 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   function updateActiveLine(){
     const idx = findLineIndex(getCurrentTime());
     if(idx === currentLineIdx) return;
+    // Lyrics hidden: just remember the index (zero DOM work); everything is re-synced
+    // in one go when the pane is shown again (refreshLyricsAfterReveal).
+    if(lyricsCollapsed){ currentLineIdx = idx; return; }
     readoutBody.querySelectorAll('.lyric-line.active').forEach(el=>{
       el.classList.remove('active');
       el.classList.add('past');
@@ -2438,6 +2482,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     maybeExpandWindowNearEdges(); // pull more of the file in as the user browses toward it
   });
   function scrollToActiveLine(force){
+    if(lyricsCollapsed) return;
     if(userScrolling && !force) return; // the 'scroll' listener above re-invokes this once they truly stop
     const el = lineEls[currentLineIdx];
     if(!el) return;
@@ -2788,7 +2833,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       // button too) at whatever stale position they last had before entering focus mode.
       // Land it bottom-center of the readout/lyrics panel instead — clear of the
       // bottom-right fullscreen toggle — so both always reflect the current layout.
-      const ro = document.querySelector('.readout').getBoundingClientRect();
+      const ro = document.querySelector(document.body.classList.contains('video-cinema') ? '.video-frame-box' : '.readout').getBoundingClientRect();
       x = ro.left + (ro.width - 48)/2;
       y = ro.bottom - 48 - 16;
     } else {
@@ -4141,6 +4186,10 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   const stageEl = document.getElementById('stage');
   const videoSplitter = document.getElementById('videoSplitter');
   const focusToggleBtn = document.getElementById('focusToggleBtn');
+  // Simetrik köşe simgeleri: girmek için dışa bakan köşeler, çıkmak için içe dönük köşeler.
+  const ICON_FS_ENTER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>';
+  const ICON_FS_EXIT  = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"/></svg>';
+  function setFocusIcon(on){ focusToggleBtn.innerHTML = on ? ICON_FS_EXIT : ICON_FS_ENTER; }
 
   function updateVideoStatusHint(){
     if(!videoStatusHint) return;
@@ -4374,8 +4423,9 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     const portraitPct = Math.max(25, Math.min(70, (portraitW/aspect / portraitH) * 100));
     const landW = Math.max(w,h), landH = Math.min(w,h);
     const landPct = Math.max(25, Math.min(70, (landH*aspect / landW) * 100));
-    document.documentElement.style.setProperty('--video-size-portrait', portraitPct+'%');
-    document.documentElement.style.setProperty('--video-size-landscape', landPct+'%');
+    // A split size the person set by hand with the splitter wins over the auto-fit.
+    if(manualSplit['--video-size-portrait'] == null) document.documentElement.style.setProperty('--video-size-portrait', portraitPct+'%');
+    if(manualSplit['--video-size-landscape'] == null) document.documentElement.style.setProperty('--video-size-landscape', landPct+'%');
   }
 
   // Podcast <-> Video: switching pauses whichever player is being left behind (so
@@ -4455,7 +4505,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     if(landscapeMQ.matches && !isAnyFocusMode()){
       const cls = isVideoMode() ? 'video-focus' : 'podcast-focus';
       document.body.classList.add(cls);
-      focusToggleBtn.textContent = '⤢';
+      setFocusIcon(true);
       enterRealFullscreen();
       lockOrientationSafe('landscape');
       schedulePlayFabIdle();
@@ -4467,7 +4517,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     const wasLandscape = landscapeMQ.matches;
     if(wasLandscape) lockOrientationSafe('portrait');
     document.body.classList.remove('video-focus');
-    focusToggleBtn.textContent = '⛶';
+    setFocusIcon(false);
     exitRealFullscreen();
     schedulePlayFabIdle();
     refreshFabPositions();
@@ -4477,7 +4527,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     const wasLandscape = landscapeMQ.matches;
     if(wasLandscape) lockOrientationSafe('portrait');
     document.body.classList.remove('podcast-focus');
-    focusToggleBtn.textContent = '⛶';
+    setFocusIcon(false);
     exitRealFullscreen();
     schedulePlayFabIdle();
     refreshFabPositions();
@@ -4488,7 +4538,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   focusToggleBtn.addEventListener('click', ()=>{
     const cls = isVideoMode() ? 'video-focus' : 'podcast-focus';
     const on = document.body.classList.toggle(cls);
-    focusToggleBtn.textContent = on ? '⤢' : '⛶';
+    setFocusIcon(on);
     if(on){ enterRealFullscreen(); } else { exitRealFullscreen(); }
     schedulePlayFabIdle();
     refreshFabPositions();
@@ -4538,6 +4588,134 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     playFabIdleTimer = setTimeout(()=> playFab.classList.add('idle'), 2500);
   }
 
+  // ================= Landscape video "cinema" view =================
+  // In landscape video focus the lyrics pane can be collapsed so the video fills the whole
+  // screen. Swipe DOWN anywhere on the video (or tap the corner button) → lyrics open in the
+  // split size the person last left it at; swipe UP on the video → full-screen video again.
+  // The toggle is a single class flip (no animated layout), the lyrics are re-synced and
+  // centered instantly on reveal, and nothing is rendered/scrolled while they're hidden.
+  let videoCinemaPref = true;      // remembered choice (default: video fullscreen)
+  let manualSplit = {};            // split sizes the person set with the splitter
+  const lrcToggleBtn = document.getElementById('lrcToggleBtn');
+  const videoGestureEl = document.getElementById('videoGesture');
+
+  function updateLrcToggleUI(){
+    const cin = document.body.classList.contains('video-cinema');
+    // Sözleri aç: üç eşit yatay çizgi · Tam ekran: dört eşit köşe ayracı (ikisi de 24×24, ortalı, simetrik)
+    lrcToggleBtn.innerHTML = cin
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>';
+    lrcToggleBtn.setAttribute('aria-label', cin ? 'Sözleri aç' : 'Tam ekran video');
+    lrcToggleBtn.title = cin ? 'Sözleri aç (ya da ekranı aşağı kaydır)' : 'Tam ekran video (ya da videoyu yukarı kaydır)';
+  }
+  function centerActiveLineNow(){
+    const el = lineEls[currentLineIdx];
+    if(!el) return;
+    scrollAnimGen++; programmaticScroll = true; // cancel any running animated scroll
+    const containerH = readoutBody.clientHeight, lineH = el.clientHeight;
+    const target = lineH >= containerH ? lineTopWithin(el) - 24 : lineTopWithin(el) - containerH/2 + lineH/2;
+    readoutBody.scrollTop = Math.max(0, target);
+    setTimeout(()=>{ programmaticScroll = false; }, 60);
+  }
+  function refreshLyricsAfterReveal(){
+    const lines = activeLrcLines();
+    if(!lines.length) return;
+    const idx = findLineIndex(getCurrentTime());
+    currentLineIdx = idx;
+    if(idx < 0) return;
+    readoutBody.classList.add('no-anim'); // measure real heights, no font-size/opacity fades
+    slideWindowTo(idx);
+    for(let i=winStart; i<=winEnd; i++){
+      const r = lineEls[i];
+      if(!r) continue;
+      r.classList.toggle('active', i === idx);
+      r.classList.toggle('past', i < idx);
+    }
+    clearTimeout(userScrollDebounce); userScrolling = false;
+    centerActiveLineNow();
+    requestAnimationFrame(()=> requestAnimationFrame(()=> readoutBody.classList.remove('no-anim')));
+  }
+  function applyCinemaState(){
+    const body = document.body;
+    const on = videoCinemaPref && isVideoMode() && landscapeMQ.matches && body.classList.contains('video-focus');
+    const has = body.classList.contains('video-cinema');
+    if(on === has && on === lyricsCollapsed){ updateLrcToggleUI(); return; }
+    const was = lyricsCollapsed;
+    lyricsCollapsed = on;
+    body.classList.toggle('video-cinema', on);
+    updateLrcToggleUI();
+    if(on){
+      if(selectedLines.length) clearSelection();
+    }else if(was){
+      refreshLyricsAfterReveal();
+    }
+    refreshFabPositions();
+  }
+  function setCinema(want){
+    if(videoCinemaPref === want) return;
+    videoCinemaPref = want;
+    try{ storage.set('video-cinema', JSON.stringify(want), false).catch(()=>{}); }catch(err){}
+    if(navigator.vibrate) try{ navigator.vibrate(8); }catch(err){}
+    applyCinemaState();
+    schedulePlayFabIdle();
+  }
+  lrcToggleBtn.addEventListener('click', (e)=>{ e.stopPropagation(); setCinema(!videoCinemaPref); });
+
+  // The overlay sits above the YouTube iframe (which swallows touches): swipe detection plus
+  // a plain tap = play/pause, i.e. what tapping the player itself used to do.
+  (function setupVideoSwipe(){
+    const TH = 40; // px of vertical travel that counts as a swipe (fires mid-gesture → feels instant)
+    let pid = null, sx = 0, sy = 0, st = 0, fired = false;
+    videoGestureEl.addEventListener('pointerdown', (e)=>{
+      if(pid !== null){ fired = true; return; } // a second finger cancels the gesture
+      pid = e.pointerId; sx = e.clientX; sy = e.clientY; st = performance.now(); fired = false;
+      try{ videoGestureEl.setPointerCapture(pid); }catch(err){}
+      wakePlayFab();
+    });
+    videoGestureEl.addEventListener('pointermove', (e)=>{
+      if(e.pointerId !== pid || fired) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if(Math.abs(dy) >= TH && Math.abs(dy) > Math.abs(dx) * 1.3){
+        fired = true;
+        setCinema(dy < 0); // up → fullscreen video, down → open lyrics
+      }
+    });
+    function end(e){
+      if(e.pointerId !== pid) return;
+      const moved = Math.hypot(e.clientX - sx, e.clientY - sy);
+      const quick = performance.now() - st < 450;
+      const wasFired = fired;
+      pid = null; fired = false;
+      try{ videoGestureEl.releasePointerCapture(e.pointerId); }catch(err){}
+      if(e.type === 'pointerup' && !wasFired && moved < 12 && quick){ togglePlay(); schedulePlayFabIdle(); }
+    }
+    videoGestureEl.addEventListener('pointerup', end);
+    videoGestureEl.addEventListener('pointercancel', end);
+  })();
+
+  // Re-evaluate whenever the focus/mode classes or the orientation change (covers every
+  // existing code path that adds/removes video-focus without touching each one).
+  new MutationObserver(()=> applyCinemaState()).observe(document.body, {attributes:true, attributeFilter:['class']});
+  landscapeMQ.addEventListener('change', applyCinemaState);
+
+  async function loadVideoUiPrefs(){
+    try{
+      const r = await storage.get('video-split', false);
+      if(r){
+        const m = JSON.parse(r.value) || {};
+        ['--video-size-portrait','--video-size-landscape'].forEach(k=>{
+          const n = parseFloat(m[k]);
+          if(isFinite(n)){ manualSplit[k] = n; document.documentElement.style.setProperty(k, n+'%'); }
+        });
+      }
+    }catch(err){}
+    try{
+      const r = await storage.get('video-cinema', false);
+      if(r) videoCinemaPref = !!JSON.parse(r.value);
+    }catch(err){}
+    applyCinemaState();
+  }
+
   // ================= Video/lyrics resizable split =================
   // One shared splitter works for both layouts: in portrait the stage stacks video
   // above lyrics and dragging changes the height split; in landscape (tablet, sideways)
@@ -4573,7 +4751,12 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       const pct = Math.max(18, Math.min(78, startPct + deltaPct));
       document.documentElement.style.setProperty(varName, pct+'%');
     }
-    function end(){ dragging = false; videoWrap.style.pointerEvents = ''; }
+    function end(){
+      if(!dragging) return;
+      dragging = false; videoWrap.style.pointerEvents = '';
+      manualSplit[varName] = currentPct(varName); // remember the person's own split size
+      try{ storage.set('video-split', JSON.stringify(manualSplit), false).catch(()=>{}); }catch(err){}
+    }
     videoSplitter.addEventListener('touchstart', begin, {passive:false});
     videoSplitter.addEventListener('mousedown', begin);
     document.addEventListener('touchmove', move, {passive:false});
@@ -4868,6 +5051,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   loadPlaylist().then(()=>{ updateNowPlaying(); });
   loadVideoPlaylistData();
   loadPlayFabState();
+  loadVideoUiPrefs();
   fbInit();
   enforceLandscapeFullscreenRule();
 })();
