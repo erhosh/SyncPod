@@ -4835,7 +4835,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     videoGestureEl.addEventListener('pointercancel', end);
   })();
 
-  // ---- Hız topu (ShortRest'teki gibi): sadece tam ekran videoda; sağa/sola sürükle, her ~22 px = 0.1×;
+  // ---- Hız topu (ShortRest'teki gibi): sadece tam ekran videoda; sağa/sola sürükle, her ~55 px = 0.1×;
   // bırakınca yay gibi ortaya döner, hareketsizken %80 şeffaflaşır.
   const speedBubble = document.getElementById('speedBubble');
   let sbDrag = null, sbDimT = null;
@@ -4858,7 +4858,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     if(!sbDrag) return;
     const dx = e.clientX - sbDrag.x;
     speedBubble.style.setProperty('--kx', sbOffset(dx) + 'px');
-    const r = Math.max(0.5, Math.min(2, sbDrag.r + Math.round(dx / 22) / 10));
+    const r = Math.max(0.5, Math.min(2, sbDrag.r + Math.round(dx / 55) / 10));
     if(Math.abs(r - videoSpeed) > 0.001) setSpeed(r);
   });
   function endSbDrag(){
