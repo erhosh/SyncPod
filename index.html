@@ -194,6 +194,31 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 0 2px rgba(0,0,0,.7));
   }
   .lrc-toggle:active{ opacity:1; }
+  .seek-hud, .speed-bubble{ display:none; }
+  .seek-hud{
+    position:absolute; left:50%; top:14%; transform:translateX(-50%); z-index:7; pointer-events:none;
+    padding:7px 16px; border-radius:999px; background:rgba(0,0,0,.5); color:#fff; font-size:15px;
+    font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:.02em; white-space:nowrap;
+    opacity:0; transition:opacity .15s;
+  }
+  .seek-hud.on{ opacity:1; }
+  .speed-bubble{
+    position:absolute; left:50%; bottom:14px; width:46px; height:46px; border-radius:50%; z-index:6;
+    touch-action:none; -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent;
+    align-items:center; justify-content:center; color:#fff; font-size:12px; font-weight:700;
+    text-shadow:0 1px 3px rgba(0,0,0,.6);
+    background:radial-gradient(circle at 30% 26%,rgba(255,255,255,.6),rgba(255,255,255,.16) 36%,rgba(110,165,255,.18) 70%,rgba(255,255,255,.08));
+    border:1.5px solid rgba(255,255,255,.45);
+    box-shadow:inset 0 0 12px rgba(255,255,255,.28),0 4px 14px rgba(0,0,0,.45);
+    transform:translate(calc(-50% + var(--kx,0px)),0) scale(var(--ks,1));
+    transition:transform .7s cubic-bezier(.3,1.9,.45,1), border-color .2s, opacity .4s ease;
+  }
+  .speed-bubble.dim{ opacity:.2; }
+  .speed-bubble.act{ transition:border-color .2s, opacity .4s ease; border-color:#3ddc84; }
+  @media (orientation:landscape){
+    body.video-focus.video-cinema.mode-video .seek-hud,
+    body.video-focus.video-cinema.mode-video .speed-bubble{ display:flex; }
+  }
   .immersive-toggle{ padding:0; }
   .immersive-toggle svg{
     width:18px; height:18px; display:block; fill:none; stroke:currentColor; stroke-width:2;
@@ -939,6 +964,8 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       <div id="ytPlayer"></div>
       <div class="video-empty" id="videoEmpty">☰ menüsünden bir YouTube linki ve söz (.lrc) dosyası ekle.</div>
       <div class="video-gesture" id="videoGesture"></div>
+      <div class="seek-hud" id="seekHud"></div>
+      <div class="speed-bubble" id="speedBubble" title="Hız: sağa/sola sürükle"><span id="speedBubbleTx">1×</span></div>
       <button class="lrc-toggle" id="lrcToggleBtn" title="Sözleri aç (ya da ekranı aşağı kaydır)" aria-label="Sözleri aç"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </div>
@@ -1109,6 +1136,21 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
         <div><div class="toggle-row-label">Ana Panelde CC Butonunu Göster</div><div class="toggle-row-sub">Altyazıyı anlık açıp kapatmak için; kapalıysa buton gizlenir</div></div>
         <span class="switch"><input type="checkbox" id="ccBtnToggle"><span class="track"><span class="thumb"></span></span></span>
       </label>
+    </div>
+
+    <div class="set-label" style="margin-top:6px;">Video Kalitesi</div>
+    <div class="set-group">
+      <div class="set-options" id="ytQualOptions">
+        <button class="set-opt" data-q="auto">Otomatik</button>
+        <button class="set-opt" data-q="small">240p</button>
+        <button class="set-opt" data-q="medium">360p</button>
+        <button class="set-opt" data-q="large">480p</button>
+        <button class="set-opt" data-q="hd720">720p</button>
+        <button class="set-opt" data-q="hd1080">1080p</button>
+        <button class="set-opt" data-q="hd1440">1440p</button>
+        <button class="set-opt" data-q="hd2160">4K</button>
+      </div>
+      <div class="lib-hint" id="ytQualNote">Seçtiğin kalite tüm YouTube videolarında istenir. Videoda yoksa aynı veya bir üst kalite, o da yoksa en yüksek mevcut kalite kullanılır.</div>
     </div>
 
     <div class="set-label" style="margin-top:6px;">Kelime Defteri</div>
@@ -1322,7 +1364,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   let vocab = [];
   let audioLoaded = false;
   let selectedLines = [];
-  let appSettings = {showBubble:true, pauseOnDict:false, learnedAction:'delete', ytCC:false, showCCBtn:true};
+  let appSettings = {showBubble:true, pauseOnDict:false, learnedAction:'delete', ytCC:false, showCCBtn:true, ytQuality:'auto'};
   const WORD_HOLD_MS = 500;
   let mode = 'podcast'; // 'podcast' | 'video'
   let videoTitle = '', videoLrcText = '';
@@ -1507,6 +1549,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       if(st === YT_STATE.PLAYING){
         ytResume.armed = true; // the start position (if any) has been applied by now
         ytCCOnPlaying();
+        ytQualityOnPlaying();
         // Oynatma (yeniden) başlarken altyazı kapalıysa tekrar söndür: Ayarlar'dan kapatınca video
         // duraklıydı, YouTube devam ederken altyazıyı geri getirebiliyor.
         if(!appSettings.ytCC && ytLastState !== YT_STATE.PLAYING) ytAfterSeekCC();
@@ -1612,6 +1655,38 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     updateCCUI();
     persistAppSettings();
   });
+
+  // ---- Video kalitesi: seçilen kalite her videoda istenir; yoksa aynı veya daha iyisi ----
+  // IFrame API'deki kalite ayarı bir "istek"tir; YouTube kendi kararını verebilir.
+  const YT_QORDER = ['highres','hd2880','hd2160','hd1440','hd1080','hd720','large','medium','small','tiny']; // yüksek → düşük
+  let ytQFor = null;
+  function ytQualityTarget(want){
+    let av = [];
+    try{ av = (ytPlayer.getAvailableQualityLevels() || []).filter(q=> YT_QORDER.indexOf(q) >= 0); }catch(err){}
+    if(!av.length || av.indexOf(want) >= 0) return want;
+    const wi = YT_QORDER.indexOf(want);
+    const better = av.filter(q=> YT_QORDER.indexOf(q) < wi);       // istenenden yüksekler
+    if(better.length) return better[better.length - 1];             // onların en düşüğü = en yakın "daha iyi"
+    return av[0];                                                   // hepsi daha düşükse mevcut en yüksek
+  }
+  function ytApplyQuality(userAction){
+    if(!ytReady || !ytPlayer) return;
+    const q = appSettings.ytQuality || 'auto';
+    try{
+      if(q === 'auto'){ if(userAction){ try{ ytPlayer.setPlaybackQuality('default'); }catch(err){} } return; }
+      const t = ytQualityTarget(q);
+      try{ if(ytPlayer.setPlaybackQualityRange) ytPlayer.setPlaybackQualityRange(t, t); }catch(err){}
+      try{ ytPlayer.setPlaybackQuality(t); }catch(err){}
+    }catch(err){}
+  }
+  // Her yeni videoda (kalite listesi oynatma başlayınca netleşir) birkaç kez iste
+  function ytQualityOnPlaying(){
+    let id = '';
+    try{ id = (ytPlayer.getVideoData() || {}).video_id || ''; }catch(err){}
+    if(!id || id === ytQFor) return;
+    ytQFor = id;
+    [0, 800, 2500].forEach(ms=> setTimeout(()=> ytApplyQuality(false), ms));
+  }
 
   function ytOnError(e){
     const c = e && e.data;
@@ -2795,6 +2870,8 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     speedSlider.value = v;
     document.getElementById('speedValue').textContent = v.toFixed(2)+'×';
     document.getElementById('speedPillValue').textContent = v.toFixed(2).replace(/0$/,'')+'×';
+    const sbt = document.getElementById('speedBubbleTx');
+    if(sbt) sbt.textContent = parseFloat(v.toFixed(2))+'×';
   }
   speedSlider.addEventListener('input', ()=> setSpeed(parseFloat(speedSlider.value)));
   document.getElementById('speedDownBtn').addEventListener('click', ()=> setSpeed(parseFloat(speedSlider.value) - 0.05));
@@ -2998,8 +3075,15 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     document.getElementById('bubbleToggle').checked = appSettings.showBubble;
     document.getElementById('pauseOnDictToggle').checked = appSettings.pauseOnDict;
     document.querySelectorAll('#learnedOptions .set-opt').forEach(b=> b.classList.toggle('active', b.dataset.learned===appSettings.learnedAction));
+    document.querySelectorAll('#ytQualOptions .set-opt').forEach(b=> b.classList.toggle('active', b.dataset.q===(appSettings.ytQuality||'auto')));
     updateCCUI();
   }
+  document.getElementById('ytQualOptions').addEventListener('click', e=>{
+    const b = e.target.closest('.set-opt'); if(!b) return;
+    appSettings.ytQuality = b.dataset.q;
+    applyAppSettings(); persistAppSettings();
+    ytApplyQuality(true);
+  });
   async function persistAppSettings(){
     try{ await storage.set('app-settings', JSON.stringify(appSettings), false); }catch(err){}
     scheduleCloudAutoPush();
@@ -4652,6 +4736,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     body.classList.toggle('video-cinema', on);
     updateLrcToggleUI();
     if(on){
+      wakeSpeedBubble(false);
       if(selectedLines.length) clearSelection();
     }else if(was){
       refreshLyricsAfterReveal();
@@ -4671,8 +4756,41 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   // The overlay sits above the YouTube iframe (which swallows touches): swipe detection plus
   // a plain tap = play/pause, i.e. what tapping the player itself used to do.
   (function setupVideoSwipe(){
-    const TH = 40; // px of vertical travel that counts as a swipe (fires mid-gesture → feels instant)
+    const TH = 40;  // px of vertical travel that counts as a swipe (fires mid-gesture → feels instant)
+    const HTH = 16; // px of horizontal travel that starts scrubbing (full-screen video only)
+    const hud = document.getElementById('seekHud');
     let pid = null, sx = 0, sy = 0, st = 0, fired = false;
+    // Horizontal scrub: while the finger stays down the video keeps winding in that direction;
+    // the further the finger is from where scrubbing began, the faster it goes (4 → 80 s/s).
+    let scrubbing = false, baseX = 0, dir = 1, dxNow = 0, seekT = 0, lastTs = 0, lastSeekAt = 0, raf = 0, hudT = 0;
+    function scrubTick(now){
+      if(!scrubbing) return;
+      const dt = Math.min(0.1, (now - lastTs) / 1000); lastTs = now;
+      const sign = Math.abs(dxNow) < 6 ? dir : (dxNow > 0 ? 1 : -1);
+      dir = sign;
+      const v = sign * Math.min(80, 4 + Math.abs(dxNow) * 0.4);
+      const dur = ytDur();
+      seekT = Math.max(0, Math.min(dur ? dur - 0.5 : 1e9, seekT + v * dt));
+      hud.textContent = (sign > 0 ? '»  ' : '«  ') + fmtTime(seekT) + (dur ? ' / ' + fmtTime(dur) : '');
+      if(now - lastSeekAt > 140){ lastSeekAt = now; ytSeek(seekT, false); } // buffered-only while holding
+      raf = requestAnimationFrame(scrubTick);
+    }
+    function startScrub(e, dx){
+      scrubbing = true; fired = true;
+      baseX = e.clientX; dir = dx > 0 ? 1 : -1; dxNow = 0;
+      seekT = getCurrentTime(); lastTs = performance.now(); lastSeekAt = 0;
+      clearTimeout(hudT); hud.classList.add('on');
+      if(navigator.vibrate) try{ navigator.vibrate(6); }catch(err){}
+      raf = requestAnimationFrame(scrubTick);
+    }
+    function stopScrub(){
+      if(!scrubbing) return;
+      scrubbing = false; cancelAnimationFrame(raf);
+      ytSeek(seekT, true);          // commit the exact final position
+      ytResume.armed = true;
+      hudT = setTimeout(()=> hud.classList.remove('on'), 450);
+      schedulePlayFabIdle();
+    }
     videoGestureEl.addEventListener('pointerdown', (e)=>{
       if(pid !== null){ fired = true; return; } // a second finger cancels the gesture
       pid = e.pointerId; sx = e.clientX; sy = e.clientY; st = performance.now(); fired = false;
@@ -4680,9 +4798,13 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       wakePlayFab();
     });
     videoGestureEl.addEventListener('pointermove', (e)=>{
-      if(e.pointerId !== pid || fired) return;
+      if(e.pointerId !== pid) return;
+      if(scrubbing){ dxNow = e.clientX - baseX; return; }
+      if(fired) return;
       const dx = e.clientX - sx, dy = e.clientY - sy;
-      if(Math.abs(dy) >= TH && Math.abs(dy) > Math.abs(dx) * 1.3){
+      if(lyricsCollapsed && ytReady && Math.abs(dx) >= HTH && Math.abs(dx) > Math.abs(dy) * 1.3){
+        startScrub(e, dx);
+      }else if(Math.abs(dy) >= TH && Math.abs(dy) > Math.abs(dx) * 1.3){
         fired = true;
         setCinema(dy < 0); // up → fullscreen video, down → open lyrics
       }
@@ -4694,11 +4816,46 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       const wasFired = fired;
       pid = null; fired = false;
       try{ videoGestureEl.releasePointerCapture(e.pointerId); }catch(err){}
+      stopScrub();
       if(e.type === 'pointerup' && !wasFired && moved < 12 && quick){ togglePlay(); schedulePlayFabIdle(); }
     }
     videoGestureEl.addEventListener('pointerup', end);
     videoGestureEl.addEventListener('pointercancel', end);
   })();
+
+  // ---- Hız topu (ShortRest'teki gibi): sadece tam ekran videoda; sağa/sola sürükle, her ~22 px = 0.1×;
+  // bırakınca yay gibi ortaya döner, hareketsizken %80 şeffaflaşır.
+  const speedBubble = document.getElementById('speedBubble');
+  let sbDrag = null, sbDimT = null;
+  function wakeSpeedBubble(hold){
+    speedBubble.classList.remove('dim'); clearTimeout(sbDimT); sbDimT = null;
+    if(!hold) sbDimT = setTimeout(()=>{ if(!sbDrag) speedBubble.classList.add('dim'); }, 2800);
+  }
+  function sbOffset(dx){
+    const max = Math.max(40, videoGestureEl.clientWidth / 2 - 50);
+    return max * Math.tanh(dx / max * 0.9); // sınıra yaklaştıkça direnç
+  }
+  speedBubble.addEventListener('pointerdown', (e)=>{
+    sbDrag = {x:e.clientX, r:Math.round(videoSpeed * 10) / 10};
+    wakeSpeedBubble(true);
+    speedBubble.classList.add('act'); speedBubble.style.setProperty('--ks','1.15');
+    try{ speedBubble.setPointerCapture(e.pointerId); }catch(err){}
+    e.preventDefault(); e.stopPropagation();
+  });
+  speedBubble.addEventListener('pointermove', (e)=>{
+    if(!sbDrag) return;
+    const dx = e.clientX - sbDrag.x;
+    speedBubble.style.setProperty('--kx', sbOffset(dx) + 'px');
+    const r = Math.max(0.5, Math.min(2, sbDrag.r + Math.round(dx / 22) / 10));
+    if(Math.abs(r - videoSpeed) > 0.001) setSpeed(r);
+  });
+  function endSbDrag(){
+    if(!sbDrag) return; sbDrag = null;
+    speedBubble.classList.remove('act'); wakeSpeedBubble(false);
+    speedBubble.style.setProperty('--kx','0px'); speedBubble.style.setProperty('--ks','1');
+  }
+  speedBubble.addEventListener('pointerup', endSbDrag);
+  speedBubble.addEventListener('pointercancel', endSbDrag);
 
   // Re-evaluate whenever the focus/mode classes or the orientation change (covers every
   // existing code path that adds/removes video-focus without touching each one).
