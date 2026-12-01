@@ -234,6 +234,11 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     body.video-focus.video-cinema .splitter{ display:none !important; }
     body.video-focus.video-cinema .video-wrap.show{ flex:1 1 100%; padding:0; }
     body.video-focus.video-cinema .video-frame-box{ border:none; border-radius:0; }
+    /* Sinema görünümü gerçek tam ekran: boşluk/dolgu yok (yalnızca çentik/köşe güvenli alanı) */
+    body.video-focus.video-cinema{
+      padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+      background:#000;
+    }
     body.video-focus.mode-video:not(.video-cinema) .stage > main{ animation:lrcIn .14s ease-out; }
   }
 
@@ -4566,7 +4571,13 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   // WebView refuses (common from a content://... origin), the CSS-only focus view
   // above still applies on its own, so the feature never silently does nothing.
   function enterRealFullscreen(){
-    if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
+    const el = document.documentElement;
+    try{
+      if(el.requestFullscreen){
+        const p = el.requestFullscreen({navigationUI:'hide'});
+        if(p && p.catch) p.catch(()=>{});
+      }else if(el.webkitRequestFullscreen){ el.webkitRequestFullscreen(); }
+    }catch(err){}
   }
   function exitRealFullscreen(){
     if(document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(()=>{});
@@ -4593,6 +4604,9 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     if(playDocked) updatePlayFabPosition(); else if(playFloatPos) applyFloatPosition();
   }
   function enforceLandscapeFullscreenRule(){
+    if(landscapeMQ.matches && isAnyFocusMode() && !document.fullscreenElement){
+      enterRealFullscreen(); // rotate sırasında kullanıcı hareketi yoksa reddedilir → aşağıdaki dokunuş yakalayıcı devreye girer
+    }
     if(landscapeMQ.matches && !isAnyFocusMode()){
       const cls = isVideoMode() ? 'video-focus' : 'podcast-focus';
       document.body.classList.add(cls);
@@ -4604,6 +4618,17 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     }
   }
   landscapeMQ.addEventListener('change', enforceLandscapeFullscreenRule);
+  // Tableti/telefonu portrait'te tam ekran yapmadan çevirince tarayıcı, kullanıcı hareketi olmadan
+  // gerçek tam ekrana izin vermez (durum çubuğu görünür kalır). Çözüm: yan dönüşte gerçek tam ekran
+  // yoksa ekrana ilk dokunuşta (parmak kalkınca) tam ekranı iste; geçerli bir kullanıcı hareketidir.
+  ['pointerup','touchend','click'].forEach(ev=>{
+    document.addEventListener(ev, ()=>{
+      if(landscapeMQ.matches && isAnyFocusMode() && !document.fullscreenElement){
+        enterRealFullscreen();
+        lockOrientationSafe('landscape');
+      }
+    }, true);
+  });
   function exitVideoFocus(){
     const wasLandscape = landscapeMQ.matches;
     if(wasLandscape) lockOrientationSafe('portrait');
