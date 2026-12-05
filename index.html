@@ -3338,6 +3338,43 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     if(em && u) em.textContent = '👤 ' + (u.email || u.displayName || 'Google hesabı');
     if(!u){ show('fbConnectPanel', false); show('fbConnectedPanel', false); }
   }
+  // Veri silindikten sonra: giriş yapınca koda gerek kalmadan bulutta kayıtlı en yeni veriyi bulup geri yükler
+  let fbLoginClicked = false;
+  async function fbHasLocalData(){
+    for(const k of ['playlist-data','video-playlist-data','vocab-book','learned-book','listen-stats']){
+      try{
+        const r = await storage.get(k, false);
+        if(r){ const v = JSON.parse(r.value); if(Array.isArray(v) ? v.length : (v && typeof v==='object' ? Object.keys(v).length : !!v)) return true; }
+      }catch(e){}
+    }
+    return false;
+  }
+  async function fbAutoRestore(){
+    const ask = fbLoginClicked; fbLoginClicked = false;
+    try{
+      if(!fbDb || !fbUid) return false;
+      const snap = await fbDb.ref('users/'+fbUid+'/syncpod').once('value');
+      const all = snap.val(); if(!all) return false;
+      let best=null, bc=null, bt=-1;
+      for(const c in all){
+        const d = all[c] && all[c].data;
+        if(d && d.payload){ const t = Date.parse(d.updatedAt)||0; if(t>bt){ best=d; bc=c; bt=t; } }
+      }
+      if(!best) return false;
+      if(await fbHasLocalData()){
+        if(!ask) return false;
+        if(!confirm('Bulutta ('+new Date(bt).toLocaleString('tr-TR')+') kayıtlı veri bulundu. Bu cihazdaki veriler buluttakiyle değiştirilsin mi?')) return false;
+      }
+      await applySyncPayload(JSON.parse(best.payload));
+      fbCode = bc;
+      await storage.set('fb-sync-code', JSON.stringify(bc), false);
+      await storage.set('fb-autosync', JSON.stringify(true), false);
+      fbSetStatus('✅ Bulut verisi otomatik geri yüklendi ('+new Date(bt).toLocaleString('tr-TR')+') — yenileniyor…');
+      setTimeout(()=> location.reload(), 900);
+      return true;
+    }catch(e){ console.warn('fbAutoRestore:', e); return false; }
+  }
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{}); }catch(e){}
   async function fbInit(){
     if(typeof firebase === 'undefined'){
       const failed = (window.__fbLoadErrors && window.__fbLoadErrors.length) ? window.__fbLoadErrors.join(', ') : 'bilinmiyor';
@@ -3356,6 +3393,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       return;
     }
     document.getElementById('fbGoogleLoginBtn').addEventListener('click', ()=>{
+      fbLoginClicked = true;
       const prov = new firebase.auth.GoogleAuthProvider();
       prov.setCustomParameters({prompt:'select_account'});
       auth.signInWithPopup(prov).catch(err=>{
@@ -3385,7 +3423,9 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
             fbSetStatus('Bağlı.');
           } else {
             document.getElementById('fbConnectPanel').style.display = 'block';
-            fbSetStatus('Giriş yapıldı. Kod oluştur veya mevcut kodu gir.');
+            fbSetStatus('⏳ Buluttaki veri aranıyor…');
+            const restored = await fbAutoRestore();
+            if(!restored) fbSetStatus('Giriş yapıldı. Kod oluştur veya mevcut kodu gir.');
           }
         }catch(err){
           document.getElementById('fbConnectPanel').style.display = 'block';
