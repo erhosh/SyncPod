@@ -1301,6 +1301,9 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     <div class="stats-day-label" id="statsDayLabel"></div>
     <div id="statsBody"></div>
     <div class="lib-hint" id="statsHint"></div>
+    <button class="menu-row" id="statsResetDayBtn">🗑️ Bu Günü Sıfırla</button>
+    <button class="menu-row" id="statsResetBtn">🗑️ Tümünü Sıfırla</button>
+    <button class="menu-row" id="statsUndoBtn" style="display:none;">↩️ Sıfırlamayı Geri Al</button>
   </div>
 </div>
 
@@ -5072,8 +5075,18 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   }
   // Cihaz + gün + alan bazında en büyük değeri tutar. Bir cihazın sayaçları yalnızca artar ve yalnızca o cihaz
   // tarafından artırılır; bu yüzden birleştirme süre kaybettirmez, çiftlemez ve farklı cihazlar toplanır.
+  // Sıfırlama: "base" = gün bazında sıfırlanan (gösterimden düşülen) süreler. Ham sayaçlar silinmez (yalnızca artar),
+  // bu yüzden birleştirmede geri gelmezler; base, en yeni "at" zamanına göre (son yazan kazanır) birleştirilir.
+  // prev = bir önceki base (geri alma için), canUndo = geri alınabilir mi.
+  function pickBase(a, b){
+    const ba = a && a.base, bb = b && b.base;
+    if(ba && (!bb || (ba.at||0) >= (bb.at||0))) return ba;
+    return bb || null;
+  }
   function mergeStatsObjects(a, b){
     const out = {devices:{}};
+    const mb = pickBase(a, b);
+    if(mb) out.base = mb;
     [normalizeStats(a), normalizeStats(b)].forEach(devs=>{
       Object.keys(devs).forEach(id=>{
         const days = (devs[id] && devs[id].days) || {};
@@ -5086,15 +5099,20 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     });
     return out;
   }
+  function applyStatsBase(k, t){
+    const b = statsData.base && statsData.base.days && statsData.base.days[k];
+    if(b) ['pOn','pOff','v'].forEach(f=>{ t[f] = Math.max(0, (t[f]||0) - (Number(b[f])||0)); });
+    return t;
+  }
   function statsDaySum(key){
     const out = {pOn:0, pOff:0, v:0};
     Object.keys(statsData.devices).forEach(id=>{
       const d = statsData.devices[id].days && statsData.devices[id].days[key];
       if(d) ['pOn','pOff','v'].forEach(f=>{ out[f] += Number(d[f])||0; });
     });
-    return out;
+    return applyStatsBase(key, out);
   }
-  function statsAllDays(){
+  function statsRawAllDays(){
     const out = {};
     Object.keys(statsData.devices).forEach(id=>{
       const days = statsData.devices[id].days || {};
@@ -5103,6 +5121,11 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
         ['pOn','pOff','v'].forEach(f=>{ t[f] += Number(days[k][f])||0; });
       });
     });
+    return out;
+  }
+  function statsAllDays(){
+    const out = statsRawAllDays();
+    Object.keys(out).forEach(k=> applyStatsBase(k, out[k]));
     return out;
   }
   async function persistStatsNow(){
@@ -5150,12 +5173,30 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   // ---- Bulut: cihazlar arası toplam ----
   // Her cihaz yalnızca kendi düğümüne yazar (users/<uid>/syncpod/<kod>/stats/<cihazId>); diğer cihazların
   // düğümleri dinlenip birleştirilir. Ana veri senkronundan bağımsızdır: sayfa yenilemez, çakışma olmaz.
+  let statsBaseRef = null;
   function statsCloudStop(){
     if(statsCloudRef){ try{ statsCloudRef.off(); }catch(err){} statsCloudRef = null; }
+    if(statsBaseRef){ try{ statsBaseRef.off(); }catch(err){} statsBaseRef = null; }
+  }
+  async function statsBasePush(){
+    if(!fbDb || !fbCode || !fbUid || !statsData.base) return;
+    try{ await fbDb.ref(fbPath(fbCode)+'/statsBase').set(statsData.base); }catch(err){}
   }
   function statsCloudStart(){
     if(!fbDb || !fbCode || !fbUid) return;
     statsCloudStop();
+    // Sıfırlama durumu (base) ayrı bir düğümde tutulur; cihaz düğümleriyle karışmaz.
+    statsBaseRef = fbDb.ref(fbPath(fbCode)+'/statsBase');
+    statsBaseRef.on('value', async (snap)=>{
+      const val = snap.val();
+      const remote = val ? {at:val.at||0, days:val.days||{}, prev:val.prev||null, canUndo:!!val.canUndo, mode:val.mode||''} : null;
+      await statsLoadedPromise;
+      if(remote) statsData = mergeStatsObjects(statsData, {devices:{}, base:remote});
+      statsDirty = true;
+      if(statsOverlayEl.classList.contains('show')) renderStats();
+      const lb = statsData.base;
+      if(lb && (!remote || (lb.at||0) > remote.at)) statsBasePush();
+    }, ()=>{});
     const ref = fbDb.ref(fbPath(fbCode)+'/stats');
     statsCloudRef = ref;
     ref.on('value', async (snap)=>{
@@ -5263,6 +5304,12 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     document.getElementById('statsHint').textContent = video
       ? 'Süre, video gerçekten oynarken sayılır (duraklatılmış veya arabelleğe alınan süre sayılmaz).'
       : 'Ekran kapalı: ekran kilitliyken ya da uygulama arka plandayken dinlenen süre. Süre, ses gerçekten çalarken sayılır.';
+    const undoBtn = document.getElementById('statsUndoBtn');
+    const bs = statsData.base;
+    undoBtn.style.display = (bs && bs.canUndo) ? '' : 'none';
+    if(bs && bs.canUndo){
+      undoBtn.textContent = '↩️ Sıfırlamayı Geri Al' + (bs.mode ? ' ('+(bs.mode==='video' ? 'Video' : 'Podcast')+')' : '');
+    }
     const nDev = Object.keys(statsData.devices).length;
     document.getElementById('statsHint').textContent += fbCode
       ? ' Bulut senkronu açık: tüm cihazlarının süreleri toplanır'+(nDev > 1 ? ' ('+nDev+' cihaz).' : '.')
@@ -5280,6 +5327,44 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   document.getElementById('statsPrevDay').addEventListener('click', ()=> shiftStatsDay(-1));
   document.getElementById('statsNextDay').addEventListener('click', ()=> shiftStatsDay(1));
   document.getElementById('statsToday').addEventListener('click', ()=>{ statsDateEl.value = dayKeyOf(Date.now()); renderStats(); });
+
+  // Sıfırla: gösterilen moddaki (Podcast ya da Video) tüm günlerin sayaçlarını sıfırlar; ham veri silinmez.
+  document.getElementById('statsResetBtn').addEventListener('click', async ()=>{
+    await statsLoadedPromise;
+    statAccrue();
+    const video = isVideoMode();
+    const label = video ? 'Video' : 'Podcast';
+    const fields = video ? ['v'] : ['pOn','pOff'];
+    const raw = statsRawAllDays();
+    const shown = statsAllDays();
+    let total = 0;
+    Object.keys(shown).forEach(k=> fields.forEach(f=>{ total += shown[k][f] || 0; }));
+    if(total < 1){ showToast('Sıfırlanacak '+label+' sayacı yok'); return; }
+    if(!confirm(label+' sayaçları (tüm günler) sıfırlansın mı? İstersen "Sıfırlamayı Geri Al" ile geri alabilirsin.')) return;
+    const prevDays = JSON.parse(JSON.stringify((statsData.base && statsData.base.days) || {}));
+    const days = JSON.parse(JSON.stringify(prevDays));
+    Object.keys(raw).forEach(k=>{
+      const d = days[k] || (days[k] = {pOn:0, pOff:0, v:0});
+      fields.forEach(f=>{ d[f] = raw[k][f] || 0; });
+    });
+    statsData.base = {at:Date.now(), days, prev:prevDays, canUndo:true, mode:video ? 'video' : 'podcast'};
+    statsDirty = true;
+    await persistStatsNow();
+    statsBasePush();
+    renderStats();
+    showToast(label+' sayaçları sıfırlandı');
+  });
+  document.getElementById('statsUndoBtn').addEventListener('click', async ()=>{
+    await statsLoadedPromise;
+    const b = statsData.base;
+    if(!b || !b.canUndo) return;
+    statsData.base = {at:Date.now(), days:JSON.parse(JSON.stringify(b.prev || {})), prev:null, canUndo:false, mode:''};
+    statsDirty = true;
+    await persistStatsNow();
+    statsBasePush();
+    renderStats();
+    showToast('Sıfırlama geri alındı');
+  });
 
   // ================= Init =================
   statsLoadedPromise = loadStats();
