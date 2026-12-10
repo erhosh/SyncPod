@@ -1301,8 +1301,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     <div class="stats-day-label" id="statsDayLabel"></div>
     <div id="statsBody"></div>
     <div class="lib-hint" id="statsHint"></div>
-    <button class="menu-row" id="statsResetDayBtn">🗑️ Bu Günü Sıfırla</button>
-    <button class="menu-row" id="statsResetBtn">🗑️ Tümünü Sıfırla</button>
+    <button class="menu-row" id="statsResetBtn">🗑️ Sayaçları Sıfırla</button>
     <button class="menu-row" id="statsUndoBtn" style="display:none;">↩️ Sıfırlamayı Geri Al</button>
   </div>
 </div>
@@ -5304,6 +5303,8 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     document.getElementById('statsHint').textContent = video
       ? 'Süre, video gerçekten oynarken sayılır (duraklatılmış veya arabelleğe alınan süre sayılmaz).'
       : 'Ekran kapalı: ekran kilitliyken ya da uygulama arka plandayken dinlenen süre. Süre, ses gerçekten çalarken sayılır.';
+    document.getElementById('statsResetBtn').textContent =
+      statsResetScope() === 'day' ? '🗑️ Bu Günü Sıfırla' : '🗑️ Tümünü Sıfırla';
     const undoBtn = document.getElementById('statsUndoBtn');
     const bs = statsData.base;
     undoBtn.style.display = (bs && bs.canUndo) ? '' : 'none';
@@ -5329,7 +5330,14 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   document.getElementById('statsToday').addEventListener('click', ()=>{ statsDateEl.value = dayKeyOf(Date.now()); renderStats(); });
 
   // Sıfırla: gösterilen moddaki (Podcast ya da Video) tüm günlerin sayaçlarını sıfırlar; ham veri silinmez.
-  document.getElementById('statsResetBtn').addEventListener('click', async ()=>{
+  // Tek buton: seçili günün sayacı doluysa önce o gün sıfırlanır; gün zaten sıfırsa buton "Tümünü Sıfırla"ya döner.
+  function statsResetScope(){
+    const fields = isVideoMode() ? ['v'] : ['pOn','pOff'];
+    const d = statsDaySum(selectedStatsKey());
+    return fields.reduce((a,f)=> a + (d[f]||0), 0) >= 1 ? 'day' : 'all';
+  }
+  // scope: 'day' = panelde seçili gün, 'all' = tüm günler
+  async function resetStats(scope){
     await statsLoadedPromise;
     statAccrue();
     const video = isVideoMode();
@@ -5337,13 +5345,19 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     const fields = video ? ['v'] : ['pOn','pOff'];
     const raw = statsRawAllDays();
     const shown = statsAllDays();
+    const dayKey = selectedStatsKey();
+    const keys = scope === 'day' ? [dayKey] : Object.keys(raw);
     let total = 0;
-    Object.keys(shown).forEach(k=> fields.forEach(f=>{ total += shown[k][f] || 0; }));
-    if(total < 1){ showToast('Sıfırlanacak '+label+' sayacı yok'); return; }
-    if(!confirm(label+' sayaçları (tüm günler) sıfırlansın mı? İstersen "Sıfırlamayı Geri Al" ile geri alabilirsin.')) return;
+    keys.forEach(k=> fields.forEach(f=>{ total += (shown[k] && shown[k][f]) || 0; }));
+    if(total < 1){ showToast(scope === 'day' ? 'Bu günün '+label+' sayacı zaten sıfır' : 'Sıfırlanacak '+label+' sayacı yok'); return; }
+    const what = scope === 'day'
+      ? keyToDate(dayKey).toLocaleDateString('tr-TR', {day:'numeric', month:'long', year:'numeric'})+' günü '+label+' sayacı'
+      : label+' sayaçları (tüm günler)';
+    if(!confirm(what+' sıfırlansın mı? İstersen "Sıfırlamayı Geri Al" ile geri alabilirsin.')) return;
     const prevDays = JSON.parse(JSON.stringify((statsData.base && statsData.base.days) || {}));
     const days = JSON.parse(JSON.stringify(prevDays));
-    Object.keys(raw).forEach(k=>{
+    keys.forEach(k=>{
+      if(!raw[k]) return;
       const d = days[k] || (days[k] = {pOn:0, pOff:0, v:0});
       fields.forEach(f=>{ d[f] = raw[k][f] || 0; });
     });
@@ -5352,8 +5366,9 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     await persistStatsNow();
     statsBasePush();
     renderStats();
-    showToast(label+' sayaçları sıfırlandı');
-  });
+    showToast(scope === 'day' ? 'Bu günün '+label+' sayacı sıfırlandı' : label+' sayaçları sıfırlandı');
+  }
+  document.getElementById('statsResetBtn').addEventListener('click', ()=> resetStats(statsResetScope()));
   document.getElementById('statsUndoBtn').addEventListener('click', async ()=>{
     await statsLoadedPromise;
     const b = statsData.base;
