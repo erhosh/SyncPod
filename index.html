@@ -1116,6 +1116,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     <button class="menu-row" id="addLrcZipBtn">📦 LRC ZIP Yükle</button>
     <input type="file" id="lrcZipInput" accept=".zip,application/zip,application/x-zip-compressed" hidden>
     <div class="lib-hint" id="ytImportHint" style="margin-top:0; white-space:pre-line;"></div>
+    <div class="lib-hint" id="filterHint" style="margin-top:0; display:none;"></div>
     <div id="videoPlaylistBody"></div>
     <button class="save-playlist-btn" id="saveVideoPlaylistBtn">💾 Video Listesini Kaydet</button>
     <div class="lib-hint" id="videoStatusHint" style="margin-top:8px;">Henüz video seçilmedi.</div>
@@ -1205,6 +1206,14 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       <label class="toggle-row">
         <div><div class="toggle-row-label">YouTube Altyazılarını Göster</div><div class="toggle-row-sub">Video modunda YouTube'un kendi altyazısını kalıcı olarak açar/kapatır</div></div>
         <span class="switch"><input type="checkbox" id="ytCCToggle"><span class="track"><span class="thumb"></span></span></span>
+      </label>
+    </div>
+
+    <div class="set-label" style="margin-top:6px;">Video Listesi</div>
+    <div class="set-group">
+      <label class="toggle-row">
+        <div><div class="toggle-row-label">LRC bulunmayan videoları atla</div><div class="toggle-row-sub">Sözü olmayan videolar listede, sıra numaralarında ve ileri/geri geçişte yok sayılır. Silinmezler.</div></div>
+        <span class="switch"><input type="checkbox" id="skipNoLrcToggle"><span class="track"><span class="thumb"></span></span></span>
       </label>
     </div>
 
@@ -1437,7 +1446,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   let vocab = [];
   let audioLoaded = false;
   let selectedLines = [];
-  let appSettings = {showBubble:true, pauseOnDict:false, learnedAction:'delete', ytCC:false, showCCBtn:true, ytQuality:'auto'};
+  let appSettings = {showBubble:true, pauseOnDict:false, learnedAction:'delete', ytCC:false, showCCBtn:true, ytQuality:'auto', skipNoLrc:false};
   const WORD_HOLD_MS = 500;
   let mode = 'podcast'; // 'podcast' | 'video'
   let videoTitle = '', videoLrcText = '';
@@ -3148,6 +3157,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   function applyAppSettings(){
     document.getElementById('bubbleToggle').checked = appSettings.showBubble;
     document.getElementById('pauseOnDictToggle').checked = appSettings.pauseOnDict;
+    document.getElementById('skipNoLrcToggle').checked = !!appSettings.skipNoLrc;
     document.querySelectorAll('#learnedOptions .set-opt').forEach(b=> b.classList.toggle('active', b.dataset.learned===appSettings.learnedAction));
     document.querySelectorAll('#ytQualOptions .set-opt').forEach(b=> b.classList.toggle('active', b.dataset.q===(appSettings.ytQuality||'auto')));
     updateCCUI();
@@ -3168,12 +3178,19 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       if(res) appSettings = Object.assign(appSettings, JSON.parse(res.value));
     }catch(err){}
     applyAppSettings();
+    renderVideoPlaylist();
   }
   document.getElementById('bubbleToggle').addEventListener('change', e=>{
     appSettings.showBubble = e.target.checked; persistAppSettings();
   });
   document.getElementById('pauseOnDictToggle').addEventListener('change', e=>{
     appSettings.pauseOnDict = e.target.checked; persistAppSettings();
+  });
+  document.getElementById('skipNoLrcToggle').addEventListener('change', e=>{
+    appSettings.skipNoLrc = e.target.checked; persistAppSettings();
+    renderVideoPlaylist(); // tüm listeyi tek seferde yeniden tarar
+    const n = filteredOutCount;
+    if(appSettings.skipNoLrc && n) showToast(n+' video LRC bulunmadığı için filtrelendi');
   });
   document.getElementById('learnedOptions').addEventListener('click', e=>{
     const b = e.target.closest('.set-opt'); if(!b) return;
@@ -3821,15 +3838,31 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   document.getElementById('npPrevBtn').addEventListener('click', ()=> playAdjacent(-1));
   document.getElementById('npNextBtn').addEventListener('click', ()=> playAdjacent(1));
 
-  // Video listesinde yön yönünde YouTube linki olan ilk kayıt (-1: yok)
+  // Aktif liste: gezinme ve sayım yalnızca bunun üzerinden yapılır. videoPlaylist (tam liste) hiç değişmez.
+  let activeVideos = [];
+  let filteredOutCount = 0;
+  function rebuildActiveVideos(){
+    const playable = videoPlaylist.filter(t=> t.ytId);
+    activeVideos = appSettings.skipNoLrc ? playable.filter(t=> t.hasLrc && t.lrcText) : playable;
+    filteredOutCount = playable.length - activeVideos.length;
+    const hint = document.getElementById('filterHint');
+    hint.style.display = filteredOutCount ? '' : 'none';
+    hint.textContent = filteredOutCount+' video LRC bulunmadığı için filtrelendi.';
+  }
+  // Aktif listede yöndeki komşunun tam listedeki indeksi (-1: yok)
   function adjacentVideoIdx(dir, wrap){
-    const n = videoPlaylist.length;
-    for(let step=1; step<=n; step++){
-      let i = currentVideoIdx + dir*step;
-      if(i<0 || i>=n){ if(!wrap) return -1; i = ((i%n)+n)%n; }
-      if(videoPlaylist[i].ytId) return i;
+    const n = activeVideos.length;
+    if(!n) return -1;
+    const cur = videoPlaylist[currentVideoIdx];
+    let j = activeVideos.indexOf(cur);
+    if(j >= 0) j += dir;
+    else{
+      // Çalan video filtre dışında (ya da yok): asıl sıradaki konumuna göre komşuyu bul
+      const after = activeVideos.findIndex(t=> videoPlaylist.indexOf(t) > currentVideoIdx);
+      j = dir > 0 ? (after < 0 ? n : after) : (after < 0 ? n : after) - 1;
     }
-    return -1;
+    if(j<0 || j>=n){ if(!wrap) return -1; j = ((j%n)+n)%n; }
+    return videoPlaylist.indexOf(activeVideos[j]);
   }
   function playAdjacentVideo(dir){
     const i = adjacentVideoIdx(dir, videoLoopMode==='all');
@@ -3933,7 +3966,8 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     const el = document.getElementById('nowPlaying');
     if(isVideoMode() && videoReady){
       el.classList.remove('empty');
-      el.innerHTML = '▸ <b>'+escapeHtml(videoTitle || 'YouTube video')+'</b>';
+      const no = activeVideos.indexOf(videoPlaylist[currentVideoIdx]) + 1;
+      el.innerHTML = '▸ '+(no ? no+' / '+activeVideos.length+' · ' : '')+'<b>'+escapeHtml(videoTitle || 'YouTube video')+'</b>';
     }else if(currentTrackIdx>=0 && playlist[currentTrackIdx]){
       el.classList.remove('empty');
       el.innerHTML = '▸ <b>'+escapeHtml(playlist[currentTrackIdx].title)+'</b>';
@@ -4735,18 +4769,22 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
 
   function renderVideoPlaylist(){
     const body = document.getElementById('videoPlaylistBody');
+    rebuildActiveVideos();
+    updateNowPlaying();
     if(!videoPlaylist.length){
       body.innerHTML = '<div class="drawer-empty" style="padding:24px 8px;">Henüz video eklenmedi.</div>';
       return;
     }
     body.innerHTML = '';
     videoPlaylist.forEach((t,i)=>{
+      const no = activeVideos.indexOf(t) + 1;
+      if(!no && t.ytId) return; // filtrelendi
       const row = document.createElement('div');
       row.className = 'playlist-item' + (i===currentVideoIdx ? ' current' : '');
       const videoState = t.ytId ? '▶ YouTube hazır' : '🔗 YouTube linki gerekli';
       const lrcState = t.hasLrc ? '📝 söz hazır' : '📝 söz yok';
       row.innerHTML =
-        '<div class="pl-main"><div class="pl-title">'+escapeHtml(t.title)+'</div>'+
+        '<div class="pl-main"><div class="pl-title">'+(no ? no+'. ' : '')+escapeHtml(t.title)+'</div>'+
         '<div class="pl-sub">'+lrcState+' · '+videoState+'</div></div>'+
         (t.lrcText ? '' : '<span class="pl-lrc" title="Söz dosyası ekle">📝</span>')+
         '<span class="pl-del" data-i="'+i+'">✕</span>';
@@ -4808,6 +4846,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
         videoPlaylist = saved.map(t=>({ytId:null, ytUrl:null, ...t}));
       }
     }catch(err){ videoPlaylist = []; }
+    renderVideoPlaylist();
   }
   document.getElementById('saveVideoPlaylistBtn').addEventListener('click', async ()=>{
     await persistVideoPlaylist();
