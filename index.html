@@ -416,7 +416,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     color:var(--text-secondary); font-size:12px; font-weight:800; letter-spacing:.3px; cursor:pointer;
     align-items:center; justify-content:center;
   }
-  body.mode-video.show-cc .cc-fab{display:flex;}
+  body.mode-video .cc-fab{display:flex;}
   .cc-fab.active{border-color:var(--accent); color:var(--accent-strong); background:var(--accent-dim);}
   .speed-sheet-label{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:10px;}
   .speed-sheet-label span:last-child{font-family:var(--mono); font-size:20px; color:var(--accent-strong); font-weight:700;}
@@ -943,6 +943,48 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   /* Bildirim */
   .toast{font-size:12px; padding:8px 14px; border-width:1px; border-radius:14px;}
 
+  /* LRC düzenle butonu (tam ekran butonunun yanında) */
+  .lrc-edit-btn{
+    position:absolute; bottom:10px; right:46px; z-index:5; width:30px; height:30px; padding:0; border-radius:50%;
+    display:flex; align-items:center; justify-content:center; color:#fff; cursor:pointer;
+    background:var(--glass); border:1px solid var(--glass-edge); box-shadow:var(--glass-shadow);
+  }
+  .lrc-edit-btn svg{width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round;}
+  @media (orientation:landscape){ .lrc-edit-btn{right:10px;} }
+
+  /* LRC düzenleyici: tüm ekranı kaplar; video arkada duraklatılmış kalır (oynatıcı yeniden yüklenmez) */
+  .lrc-editor{
+    position:fixed; left:0; right:0; top:0; height:100dvh; z-index:85; display:none; flex-direction:column; gap:8px;
+    background:var(--bg);
+    padding:max(env(safe-area-inset-top,0px),10px) max(env(safe-area-inset-right,0px),10px) max(env(safe-area-inset-bottom,0px),10px) max(env(safe-area-inset-left,0px),10px);
+  }
+  .lrc-editor.show{display:flex;}
+  body.lrc-editing .video-wrap, body.lrc-editing .splitter{visibility:hidden;}
+  .lrc-editor-head{display:flex; align-items:center; gap:8px;}
+  .lrc-editor-title{flex:1; min-width:0; font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .lrc-editor-head button{
+    flex:0 0 auto; border-radius:999px; padding:8px 16px; font-size:13px; font-weight:800; color:#fff; cursor:pointer;
+    background:var(--glass); border:1px solid var(--glass-edge); box-shadow:var(--glass-shadow);
+  }
+  .lrc-editor-head button.primary{background:var(--accent-glass); border-color:rgba(255,255,255,.35);}
+  .lrc-editor textarea{
+    flex:1 1 auto; min-height:0; width:100%; resize:none; outline:none; background:#000; color:var(--text);
+    border:1px solid var(--border); border-radius:16px; padding:12px; font:13px/1.6 var(--mono); white-space:pre-wrap;
+  }
+
+  /* Video odak/sinema görünümünde CC butonu */
+  .cc-focus-btn{
+    display:none; position:absolute; top:8px; right:8px; z-index:6; width:40px; height:32px; padding:0; border-radius:10px;
+    align-items:center; justify-content:center; cursor:pointer; color:#fff; font-size:12px; font-weight:800;
+    background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.28); opacity:.6;
+  }
+  .cc-focus-btn.active{opacity:1; background:var(--gold-glass);}
+  body.video-focus.mode-video .cc-focus-btn{display:flex;}
+  .pl-lrc{
+    flex:0 0 auto; width:28px; height:28px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
+    font-size:12px; background:#2a2a2d; border:1px solid #3a3a3e; cursor:pointer;
+  }
+
   /* Senkron kodu kutusu (satır içi stili geçersiz kılar) */
   #fbCodeInput{padding:8px 12px !important; font-size:12.5px !important; margin:6px 0 !important; border-radius:14px !important;}
 </style>
@@ -971,6 +1013,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       <div class="video-gesture" id="videoGesture"></div>
       <div class="seek-hud" id="seekHud"></div>
       <div class="speed-bubble" id="speedBubble" title="Hız: sağa/sola sürükle"><span id="speedBubbleTx">1×</span></div>
+      <button class="cc-focus-btn" id="ccFocusBtn" title="YouTube altyazısı" aria-pressed="false">CC</button>
       <button class="lrc-toggle" id="lrcToggleBtn" title="Sözleri aç (ya da ekranı aşağı kaydır)" aria-label="Sözleri aç"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </div>
@@ -979,6 +1022,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   <main>
     <div class="readout">
       <button class="immersive-toggle" id="focusToggleBtn" title="Sade görünüm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      <button class="lrc-edit-btn" id="lrcEditBtn" title="Sözleri düzenle" aria-label="Sözleri düzenle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></button>
       <div class="readout-body" id="readoutBody">
         <div class="empty-state" id="emptyState">
           ▸ Sol alttaki ☰ menüsünden ses ve<br>söz (.lrc) dosyalarını ekle.<br><br>
@@ -1018,6 +1062,28 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
 
 <button class="play-fab" id="playFab">▶</button>
 
+<!-- LRC düzenleyici -->
+<div class="lrc-editor" id="lrcEditor">
+  <div class="lrc-editor-head">
+    <div class="lrc-editor-title" id="lrcEditorTitle"></div>
+    <button id="lrcCancelBtn">İptal</button>
+    <button class="primary" id="lrcSaveBtn">Kaydet</button>
+  </div>
+  <textarea id="lrcTextarea" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="[00:12.50] Satır metni"></textarea>
+</div>
+
+<!-- Dosyaya yazılamadığında seçenekler -->
+<div class="sheet-overlay" id="lrcFileOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><h2>Telefondaki dosya</h2><span class="close-x" id="closeLrcFile">✕</span></div>
+    <div class="lib-hint" id="lrcFileInfo"></div>
+    <button class="menu-row" id="lrcPickOrigBtn">📄 Orijinal dosyayı seç ve üzerine yaz</button>
+    <button class="menu-row" id="lrcSaveAsBtn">💾 Farklı kaydet</button>
+    <button class="menu-row" id="lrcDownloadBtn">⬇️ .lrc olarak indir</button>
+  </div>
+</div>
+
 <audio id="audio" preload="auto"></audio>
 
 <!-- Library sheet: add files, playlist, settings entry -->
@@ -1040,13 +1106,16 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
 
     <div class="set-label" style="margin-top:16px;">Video Listesi (YouTube)</div>
     <div class="yt-add-row">
-      <input type="url" id="ytUrlInput" placeholder="YouTube linkini yapıştır" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input type="url" id="ytUrlInput" placeholder="Video veya oynatma listesi linki" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button id="addYtBtn">Ekle</button>
     </div>
     <button class="menu-row" id="addVideoLrcMultiBtn">📝 Video Sözleri Ekle</button>
     <div class="lib-hint" style="margin-top:0;">Link ekledikten sonra söz (.lrc) dosyasını ekle. Dosya adı videonun başlığıyla aynıysa (veya adında [video kimliği] geçiyorsa) otomatik eşleşir; eşleşmezse listedeki kayda dokunup dosyayı seçebilirsin.</div>
     <input type="file" id="videoLrcMultiInput" accept=".lrc,.txt" multiple hidden>
     <input type="file" id="relinkVideoLrcInput" accept=".lrc,.txt" hidden>
+    <button class="menu-row" id="addLrcZipBtn">📦 LRC ZIP Yükle</button>
+    <input type="file" id="lrcZipInput" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+    <div class="lib-hint" id="ytImportHint" style="margin-top:0; white-space:pre-line;"></div>
     <div id="videoPlaylistBody"></div>
     <button class="save-playlist-btn" id="saveVideoPlaylistBtn">💾 Video Listesini Kaydet</button>
     <div class="lib-hint" id="videoStatusHint" style="margin-top:8px;">Henüz video seçilmedi.</div>
@@ -1136,10 +1205,6 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       <label class="toggle-row">
         <div><div class="toggle-row-label">YouTube Altyazılarını Göster</div><div class="toggle-row-sub">Video modunda YouTube'un kendi altyazısını kalıcı olarak açar/kapatır</div></div>
         <span class="switch"><input type="checkbox" id="ytCCToggle"><span class="track"><span class="thumb"></span></span></span>
-      </label>
-      <label class="toggle-row">
-        <div><div class="toggle-row-label">Ana Panelde CC Butonunu Göster</div><div class="toggle-row-sub">Altyazıyı anlık açıp kapatmak için; kapalıysa buton gizlenir</div></div>
-        <span class="switch"><input type="checkbox" id="ccBtnToggle"><span class="track"><span class="thumb"></span></span></span>
       </label>
     </div>
 
@@ -1351,6 +1416,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   // lineEls[idx] for an index outside the rendered window correctly yields undefined.
   let lineEls = [];
   let currentLineIdx = -1;
+  let lrcEditing = false;
   let lyricsCollapsed = false; // true while the lyrics pane is hidden (landscape video "cinema" view)
   // ===== Virtualized LRC rendering =====
   // Long files (multi-hour videos with 100+ page LRCs, sometimes tens of thousands of
@@ -1571,11 +1637,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       if(st === YT_STATE.ENDED && ytResume.key){ delete resumePos[ytResume.key]; resumeDirty = true; resumeFlush(); }
       playFab.textContent = '▶';
       if('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
-      if(st === YT_STATE.ENDED && videoLoopMode !== 'off'){
-        ytSeek(0, true);
-        ytIntendPlay = true;
-        try{ ytPlayer.playVideo(); }catch(err){}
-      }
+      if(st === YT_STATE.ENDED) setTimeout(onVideoEnded, 0);
     }
     ytLastState = st;
   }
@@ -1584,30 +1646,38 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   let ytCCFor = null; // altyazı tercihi en son hangi videoya uygulandı
   const ccBtn = document.getElementById('ccBtn');
   function updateCCUI(){
-    document.body.classList.toggle('show-cc', appSettings.showCCBtn !== false);
-    const t1 = document.getElementById('ytCCToggle'), t2 = document.getElementById('ccBtnToggle');
+    const t1 = document.getElementById('ytCCToggle');
     if(t1) t1.checked = !!appSettings.ytCC;
-    if(t2) t2.checked = appSettings.showCCBtn !== false;
+    const fb = document.getElementById('ccFocusBtn');
+    fb.classList.toggle('active', !!appSettings.ytCC);
+    fb.setAttribute('aria-pressed', appSettings.ytCC ? 'true' : 'false');
     ccBtn.classList.toggle('active', !!appSettings.ytCC);
     ccBtn.setAttribute('aria-pressed', appSettings.ytCC ? 'true' : 'false');
     ccBtn.title = 'YouTube altyazısı: ' + (appSettings.ytCC ? 'açık' : 'kapalı');
   }
+  let ytCCRetry = null;
   function ytApplyCC(userAction){
     if(!ytReady || !ytPlayer) return;
     try{
       if(appSettings.ytCC){
         ytPlayer.loadModule('captions');
-        setTimeout(()=>{
+        // Altyazı listesi geç gelebiliyor: birkaç kez dene
+        clearTimeout(ytCCRetry);
+        let tries = 0;
+        const attempt = ()=>{
+          if(!appSettings.ytCC) return;
           try{
             const tl = ytPlayer.getOption('captions','tracklist');
             if(tl && tl.length){
               const t = ytPlayer.getOption('captions','track');
               if(!t || !t.languageCode) ytPlayer.setOption('captions','track',{languageCode: tl[0].languageCode});
-            }else if(userAction){
-              showToast('Bu videoda altyazı bulunamadı');
+              return;
             }
           }catch(err){}
-        }, 700);
+          if(++tries < 4) ytCCRetry = setTimeout(attempt, 700);
+          else if(userAction && !isPaused()) showToast('Bu videoda altyazı bulunamadı');
+        };
+        ytCCRetry = setTimeout(attempt, 700);
       }else{
         // Seçili altyazı kaydını da boşalt: yalnızca modülü kaldırmak, video duraklatılmışken
         // (Ayarlar açıkken video durur) ekrandaki altyazıyı her zaman söndürmüyor.
@@ -1652,16 +1722,13 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     updateCCUI();
     persistAppSettings();
     ytApplyCC(!quiet);
+    if(isPaused()) ytCCFor = null; // oynatma başlayınca tercih yeniden uygulansın
     if(!appSettings.ytCC) ytAfterSeekCC(); // kapatırken kısa süre izle: YouTube modülü geri yüklerse hemen söndür
     if(!quiet) showToast(appSettings.ytCC ? 'Altyazı: açık' : 'Altyazı: kapalı');
   }
   ccBtn.addEventListener('click', ()=> setYtCC(!appSettings.ytCC));
   document.getElementById('ytCCToggle').addEventListener('change', e=> setYtCC(e.target.checked, true));
-  document.getElementById('ccBtnToggle').addEventListener('change', e=>{
-    appSettings.showCCBtn = e.target.checked;
-    updateCCUI();
-    persistAppSettings();
-  });
+  document.getElementById('ccFocusBtn').addEventListener('click', e=>{ e.stopPropagation(); setYtCC(!appSettings.ytCC); });
 
   // ---- Video kalitesi: seçilen kalite her videoda istenir; yoksa aynı veya daha iyisi ----
   // IFrame API'deki kalite ayarı bir "istek"tir; YouTube kendi kararını verebilir.
@@ -3606,7 +3673,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   document.getElementById('nowPlaying').addEventListener('click', ()=>{ renderPlaylist(); renderVideoPlaylist(); libraryOverlay.classList.add('show'); });
 
   document.getElementById('addAudioBtn').addEventListener('click', ()=> document.getElementById('audioMultiInput').click());
-  document.getElementById('addLrcBtn').addEventListener('click', ()=> document.getElementById('lrcMultiInput').click());
+  document.getElementById('addLrcBtn').addEventListener('click', ()=> pickLrc(true, document.getElementById('lrcMultiInput'), addPodcastLrc));
 
   document.getElementById('audioMultiInput').addEventListener('change', (e)=>{
     const files = Array.from(e.target.files||[]).filter(isUsableFile);
@@ -3625,26 +3692,26 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     e.target.value = '';
   });
 
+  // items: [{file, handle}] — handle yalnızca showOpenFilePicker ile seçildiyse vardır
+  async function addPodcastLrc(items){
+    for(const {file:f, handle} of items){
+      const text = await f.text();
+      const stem = stemOf(f.name);
+      let track = playlist.find(t=> stemOf(t.title)===stem || stemOf(t.audioName)===stem);
+      if(track){ track.lrcText = text; track.lrcName = f.name; track.hasLrc = true; }
+      else{
+        track = {id:makeId(), title:f.name.replace(/\.[^.]+$/,''), audioName:null, audioFile:null, lrcName:f.name, lrcText:text, hasLrc:true, addedAt:Date.now()};
+        playlist.push(track);
+      }
+      await setLrcHandle(track.id, handle);
+    }
+    renderPlaylist(); persistPlaylist();
+    if(items.length) showToast(items.length+' söz dosyası eklendi');
+  }
   document.getElementById('lrcMultiInput').addEventListener('change', (e)=>{
-    const files = Array.from(e.target.files||[]);
-    let remaining = files.length;
-    files.forEach(f=>{
-      const reader = new FileReader();
-      reader.onload = ()=>{
-        const stem = stemOf(f.name);
-        const text = reader.result;
-        let track = playlist.find(t=> stemOf(t.title)===stem || stemOf(t.audioName)===stem);
-        if(track){ track.lrcText = text; track.lrcName = f.name; track.hasLrc = true; }
-        else{
-          playlist.push({id:makeId(), title:f.name.replace(/\.[^.]+$/,''), audioName:null, audioFile:null, lrcName:f.name, lrcText:text, hasLrc:true, addedAt:Date.now()});
-        }
-        remaining--;
-        renderPlaylist(); persistPlaylist();
-        if(remaining===0) showToast(files.length+' söz dosyası eklendi');
-      };
-      reader.readAsText(f, 'UTF-8');
-    });
+    const items = Array.from(e.target.files||[]).map(file=>({file, handle:null}));
     e.target.value = '';
+    addPodcastLrc(items);
   });
 
   document.getElementById('relinkAudioInput').addEventListener('change', (e)=>{
@@ -3662,21 +3729,20 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     relinkTargetIdx = null;
     e.target.value = '';
   });
+  async function relinkPodcastLrc(idx, file, handle){
+    const t = playlist[idx];
+    if(!t) return;
+    t.lrcText = await file.text(); t.lrcName = file.name; t.hasLrc = true;
+    await setLrcHandle(t.id, handle);
+    persistPlaylist();
+    selectTrack(idx);
+  }
   document.getElementById('relinkLrcInput').addEventListener('change', (e)=>{
     const f = e.target.files[0];
     const idx = relinkTargetIdx;
     relinkTargetIdx = null;
-    if(!f || idx==null){ e.target.value=''; return; }
-    const reader = new FileReader();
-    reader.onload = ()=>{
-      playlist[idx].lrcText = reader.result;
-      playlist[idx].lrcName = f.name;
-      playlist[idx].hasLrc = true;
-      persistPlaylist();
-      selectTrack(idx);
-    };
-    reader.readAsText(f, 'UTF-8');
     e.target.value = '';
+    if(f && idx!=null) relinkPodcastLrc(idx, f, null);
   });
 
   function renderPlaylist(){
@@ -3697,14 +3763,16 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
         '<span class="pl-del" data-i="'+i+'">✕</span>';
       row.querySelector('.pl-main').addEventListener('click', ()=>{
         if(!t.audioFile){ relinkTargetIdx = i; document.getElementById('relinkAudioInput').click(); }
-        else if(!t.lrcText){ relinkTargetIdx = i; document.getElementById('relinkLrcInput').click(); }
+        else if(!t.lrcText){ relinkTargetIdx = i; pickLrc(false, document.getElementById('relinkLrcInput'), it=>{ relinkTargetIdx = null; relinkPodcastLrc(i, it[0].file, it[0].handle); }); }
         else selectTrack(i);
       });
       row.querySelector('.pl-del').addEventListener('click', (e)=>{
         e.stopPropagation();
-        playlist.splice(i,1);
+        const [gone] = playlist.splice(i,1);
+        setLrcHandle(gone.id, null);
         if(currentTrackIdx===i) currentTrackIdx=-1;
-        renderPlaylist(); persistPlaylist();
+        else if(i < currentTrackIdx) currentTrackIdx--;
+        renderPlaylist(); persistPlaylist(); updateTrackNavButtons();
       });
       body.appendChild(row);
     });
@@ -3749,9 +3817,45 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     }
     selectTrack(idx, true);
   }
-  document.getElementById('npPrevBtn').addEventListener('click', ()=> playAdjacentTrack(-1));
-  document.getElementById('npNextBtn').addEventListener('click', ()=> playAdjacentTrack(1));
+  function playAdjacent(dir){ if(isVideoMode()) playAdjacentVideo(dir); else playAdjacentTrack(dir); }
+  document.getElementById('npPrevBtn').addEventListener('click', ()=> playAdjacent(-1));
+  document.getElementById('npNextBtn').addEventListener('click', ()=> playAdjacent(1));
+
+  // Video listesinde yön yönünde YouTube linki olan ilk kayıt (-1: yok)
+  function adjacentVideoIdx(dir, wrap){
+    const n = videoPlaylist.length;
+    for(let step=1; step<=n; step++){
+      let i = currentVideoIdx + dir*step;
+      if(i<0 || i>=n){ if(!wrap) return -1; i = ((i%n)+n)%n; }
+      if(videoPlaylist[i].ytId) return i;
+    }
+    return -1;
+  }
+  function playAdjacentVideo(dir){
+    const i = adjacentVideoIdx(dir, videoLoopMode==='all');
+    if(i>=0) selectVideoTrack(i, true, true);
+  }
+  function replayVideo(){
+    ytSeek(0, true); ytIntendPlay = true; ytResume.armed = true;
+    try{ ytPlayer.playVideo(); }catch(err){}
+  }
+  // 'one': aynı video · 'all': sıradaki, sonda başa döner · 'off': sıradaki, sonda durur
+  function onVideoEnded(){
+    if(!isVideoMode() || lrcEditing) return;
+    let st = -1; try{ st = ytPlayer.getPlayerState(); }catch(err){}
+    if(st !== YT_STATE.ENDED) return;
+    if(videoLoopMode==='one') return replayVideo();
+    const i = currentVideoIdx < 0 ? -1 : adjacentVideoIdx(1, videoLoopMode==='all');
+    if(i>=0 && i!==currentVideoIdx) selectVideoTrack(i, true, true);
+    else if(videoLoopMode!=='off') replayVideo();
+  }
   function updateTrackNavButtons(){
+    if(isVideoMode()){
+      const wrap = videoLoopMode==='all';
+      document.getElementById('npPrevBtn').disabled = currentVideoIdx<0 || adjacentVideoIdx(-1, wrap)<0;
+      document.getElementById('npNextBtn').disabled = currentVideoIdx<0 || adjacentVideoIdx(1, wrap)<0;
+      return;
+    }
     const noTracks = playlist.length===0;
     document.getElementById('npPrevBtn').disabled = podcastLoopMode==='all' ? noTracks : currentTrackIdx<=0;
     document.getElementById('npNextBtn').disabled = podcastLoopMode==='all' ? noTracks : (currentTrackIdx<0 || currentTrackIdx>=playlist.length-1);
@@ -3820,8 +3924,8 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       navigator.mediaSession.setActionHandler('pause', ()=> mediaPause());
       navigator.mediaSession.setActionHandler('seekbackward', ()=>{ mediaSeek(Math.max(0, getCurrentTime()-5)); });
       navigator.mediaSession.setActionHandler('seekforward', ()=>{ mediaSeek(Math.min(getDuration()||1e9, getCurrentTime()+5)); });
-      navigator.mediaSession.setActionHandler('previoustrack', ()=> playAdjacentTrack(-1));
-      navigator.mediaSession.setActionHandler('nexttrack', ()=> playAdjacentTrack(1));
+      navigator.mediaSession.setActionHandler('previoustrack', ()=> playAdjacent(-1));
+      navigator.mediaSession.setActionHandler('nexttrack', ()=> playAdjacent(1));
     }catch(e){}
   }
 
@@ -4398,13 +4502,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     if(title && videoPlaylist.includes(entry)){
       entry.title = title;
       // an .lrc added earlier without its video may be waiting under the same title
-      const orphan = videoPlaylist.find(t=> t!==entry && !t.ytId && t.lrcText && normTitle(t.title)===normTitle(title));
-      if(orphan && !entry.lrcText){
-        entry.lrcText = orphan.lrcText; entry.lrcName = orphan.lrcName; entry.hasLrc = true;
-        const oi = videoPlaylist.indexOf(orphan);
-        videoPlaylist.splice(oi, 1);
-        if(oi < currentVideoIdx) currentVideoIdx--;
-      }
+      await mergeOrphanLrc(entry);
       renderVideoPlaylist(); persistVideoPlaylist();
     }
     return true;
@@ -4414,50 +4512,212 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   async function submitYtUrl(){
     const raw = ytUrlInput.value.trim();
     if(!raw) return;
+    const listId = parseYouTubeListId(raw);
+    if(listId){
+      ytUrlInput.value = '';
+      if(await addYoutubePlaylist(listId)) return;
+      if(!parseYouTubeId(raw)){ ytUrlInput.value = raw; return; }
+    }
     const ok = await addYoutubeLink(raw);
     if(ok) ytUrlInput.value = '';
   }
   document.getElementById('addYtBtn').addEventListener('click', submitYtUrl);
   ytUrlInput.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); submitYtUrl(); } });
 
-  document.getElementById('addVideoLrcMultiBtn').addEventListener('click', ()=> document.getElementById('videoLrcMultiInput').click());
+  // Videosuz bekleyen, aynı başlıklı söz kaydı varsa videoya bağla
+  async function mergeOrphanLrc(entry){
+    if(entry.lrcText) return;
+    const orphan = videoPlaylist.find(t=> t!==entry && !t.ytId && t.lrcText && normTitle(t.title)===normTitle(entry.title));
+    if(!orphan) return;
+    entry.lrcText = orphan.lrcText; entry.lrcName = orphan.lrcName; entry.hasLrc = true;
+    const h = await getLrcHandle(orphan.id);
+    if(h){ await setLrcHandle(entry.id, h); await setLrcHandle(orphan.id, null); }
+    const oi = videoPlaylist.indexOf(orphan);
+    videoPlaylist.splice(oi, 1);
+    if(oi < currentVideoIdx) currentVideoIdx--;
+  }
 
-  document.getElementById('videoLrcMultiInput').addEventListener('change', (e)=>{
-    const files = Array.from(e.target.files||[]);
-    let remaining = files.length;
-    files.forEach(f=>{
-      const reader = new FileReader();
-      reader.onload = ()=>{
-        const text = reader.result;
-        const t = findVideoEntryForLrc(f.name);
-        if(t){ t.lrcText = text; t.lrcName = f.name; t.hasLrc = true; }
-        else{
-          videoPlaylist.push({id:makeId(), title:f.name.replace(/\.(lrc|txt)$/i,''), ytId:null, ytUrl:null, lrcName:f.name, lrcText:text, hasLrc:true, addedAt:Date.now()});
-        }
-        remaining--;
-        renderVideoPlaylist(); persistVideoPlaylist();
-        if(remaining===0) showToast(files.length+' video sözü eklendi');
+  function parseYouTubeListId(input){
+    const raw = String(input||'').trim();
+    try{
+      const u = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://'+raw);
+      const host = u.hostname.replace(/^(www|m|music)\./,'');
+      if(!['youtube.com','youtu.be','youtube-nocookie.com'].includes(host)) return null;
+      const id = u.searchParams.get('list') || '';
+      return /^[A-Za-z0-9_-]{2,}$/.test(id) ? id : null;
+    }catch(err){ return null; }
+  }
+  // Liste kimliklerini, asıl oynatıcıyı rahatsız etmeyen geçici ve görünmez ikinci bir oynatıcıyla al
+  async function fetchPlaylistIds(listId){
+    await ytApiLoad();
+    return new Promise(resolve=>{
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed; left:-9999px; top:0; width:320px; height:180px;';
+      const slot = document.createElement('div');
+      host.appendChild(slot); document.body.appendChild(host);
+      let player = null, poll = null, done = false;
+      const finish = ids=>{
+        if(done) return; done = true;
+        clearInterval(poll); clearTimeout(timeout);
+        try{ player.destroy(); }catch(err){}
+        host.remove(); resolve(ids);
       };
-      reader.readAsText(f, 'UTF-8');
+      const timeout = setTimeout(()=> finish([]), 15000);
+      const vars = {listType:'playlist', list:listId, playsinline:1};
+      if(/^https?:$/.test(location.protocol)) vars.origin = location.origin;
+      player = new YT.Player(slot, {width:320, height:180, playerVars:vars, events:{
+        onReady: ()=>{
+          try{ player.cuePlaylist({listType:'playlist', list:listId}); }catch(err){}
+          let last = 0, same = 0;
+          poll = setInterval(()=>{
+            let ids = null; try{ ids = player.getPlaylist(); }catch(err){}
+            if(!ids || !ids.length) return;
+            same = ids.length === last ? same+1 : 0; last = ids.length;
+            if(same >= 3) finish(ids.slice()); // liste büyümeyi bıraktı
+          }, 300);
+        }
+      }});
     });
-    e.target.value = '';
+  }
+  const importHint = document.getElementById('ytImportHint');
+  let titlesPending = Promise.resolve(); // ZIP / söz eşleştirmesi başlıkların gelmesini bekler
+  let playlistImporting = false;
+  async function addYoutubePlaylist(listId){
+    if(playlistImporting){ showToast('Bir liste zaten ekleniyor'); return true; }
+    playlistImporting = true;
+    try{
+      importHint.textContent = 'Oynatma listesi okunuyor…';
+      let ids = [];
+      try{ ids = await fetchPlaylistIds(listId); }catch(err){}
+      ids = ids.filter((id,i)=> /^[A-Za-z0-9_-]{11}$/.test(id) && ids.indexOf(id)===i);
+      if(!ids.length){
+        importHint.textContent = 'Liste okunamadı. Gizli liste olabilir ya da sayfa file:// üzerinden açılmış olabilir.';
+        return false;
+      }
+      const current = videoPlaylist[currentVideoIdx];
+      // Listede zaten olanlar sözleriyle birlikte korunur, oynatma listesi sırasına taşınır
+      const entries = ids.map(id=> videoPlaylist.find(t=> t.ytId===id) ||
+        {id:makeId(), title:'YouTube · '+id, ytId:id, ytUrl:'https://www.youtube.com/watch?v='+id, lrcName:null, lrcText:null, hasLrc:false, addedAt:Date.now()});
+      videoPlaylist = videoPlaylist.filter(t=> !entries.includes(t)).concat(entries);
+      currentVideoIdx = current ? videoPlaylist.indexOf(current) : -1;
+      renderVideoPlaylist(); persistVideoPlaylist(); updateTrackNavButtons();
+      titlesPending = (async ()=>{
+        const queue = entries.filter(t=> t.title==='YouTube · '+t.ytId);
+        const total = queue.length; let n = 0;
+        const worker = async ()=>{
+          while(queue.length){
+            const t = queue.shift();
+            const title = await fetchYoutubeTitle(t.ytId);
+            if(title) t.title = title;
+            importHint.textContent = 'Başlıklar alınıyor… '+(++n)+'/'+total;
+          }
+        };
+        await Promise.all([worker(), worker(), worker(), worker()]);
+        for(const t of entries){ if(videoPlaylist.includes(t)) await mergeOrphanLrc(t); }
+        renderVideoPlaylist(); persistVideoPlaylist(); updateNowPlaying();
+        importHint.textContent = entries.length+' video eklendi.' + (ids.length>=200 ? ' (YouTube oynatıcısı en fazla 200 video veriyor.)' : '');
+      })();
+      await titlesPending;
+      return true;
+    }finally{ playlistImporting = false; }
+  }
+
+  // ---------- ZIP'ten toplu söz yükleme ----------
+  let jszipPromise = null;
+  function loadJSZip(){
+    if(window.JSZip) return Promise.resolve();
+    if(jszipPromise) return jszipPromise;
+    const load = src=> new Promise((res,rej)=>{
+      const sc = document.createElement('script');
+      sc.src = src; sc.onload = res; sc.onerror = ()=>{ sc.remove(); rej(new Error('JSZip yüklenemedi')); };
+      document.head.appendChild(sc);
+    });
+    jszipPromise = load('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js')
+      .catch(()=> load('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js'))
+      .catch(err=>{ jszipPromise = null; throw err; });
+    return jszipPromise;
+  }
+  function decodeText(bytes){
+    try{ return new TextDecoder('utf-8', {fatal:true}).decode(bytes); }
+    catch(err){ return new TextDecoder('windows-1254').decode(bytes); } // eski Türkçe kodlama
+  }
+  async function importLrcZip(file){
+    importHint.textContent = 'ZIP açılıyor…';
+    try{
+      await loadJSZip();
+      const zip = await JSZip.loadAsync(file);
+      await titlesPending;
+      const files = Object.values(zip.files)
+        .filter(f=> !f.dir && /\.(lrc|txt)$/i.test(f.name) && !/(^|\/)(__MACOSX\/|\._)/.test(f.name))
+        .sort((a,b)=> (/\.lrc$/i.test(b.name)) - (/\.lrc$/i.test(a.name))); // aynı videoya .lrc öncelikli
+      const used = new Set(), missed = [];
+      for(const zf of files){
+        const name = zf.name.split('/').pop();
+        // "Başlık.en.lrc" gibi dil ekli adlar için eksiz hali de dene
+        const t = findVideoEntryForLrc(name) || findVideoEntryForLrc(name.replace(/\.[a-z]{2}(-[A-Za-z]+)?(?=\.(lrc|txt)$)/,''));
+        if(!t){ missed.push(name); continue; }
+        if(used.has(t)) continue;
+        const text = decodeText(await zf.async('uint8array'));
+        if(!parseLRC(text).length){ missed.push(name+' (zaman damgası yok)'); continue; }
+        t.lrcText = text; t.lrcName = name; t.hasLrc = true;
+        await setLrcHandle(t.id, null); // ZIP'ten gelen metnin telefonda karşılık gelen dosyası yok
+        used.add(t);
+      }
+      renderVideoPlaylist(); persistVideoPlaylist();
+      const cur = videoPlaylist[currentVideoIdx];
+      if(cur && used.has(cur)){
+        videoLrcLines = parseLRC(cur.lrcText); currentLineIdx = -1;
+        if(isVideoMode()){ renderLyrics(); updateActiveLine(); }
+      }
+      importHint.textContent = used.size+' videoya söz eklendi.' +
+        (missed.length ? '\nEşleşmeyen '+missed.length+' dosya: '+missed.slice(0,5).join(', ')+(missed.length>5?' …':'') : '');
+    }catch(err){
+      importHint.textContent = 'ZIP okunamadı: '+err.message;
+    }
+  }
+  document.getElementById('addLrcZipBtn').addEventListener('click', ()=> document.getElementById('lrcZipInput').click());
+  document.getElementById('lrcZipInput').addEventListener('change', e=>{
+    const f = e.target.files[0]; e.target.value = '';
+    if(f) importLrcZip(f);
   });
 
+  document.getElementById('addVideoLrcMultiBtn').addEventListener('click', ()=> pickLrc(true, document.getElementById('videoLrcMultiInput'), addVideoLrc));
+
+  async function addVideoLrc(items){
+    await titlesPending;
+    for(const {file:f, handle} of items){
+      const text = await f.text();
+      let t = findVideoEntryForLrc(f.name);
+      if(t){ t.lrcText = text; t.lrcName = f.name; t.hasLrc = true; }
+      else{
+        t = {id:makeId(), title:f.name.replace(/\.(lrc|txt)$/i,''), ytId:null, ytUrl:null, lrcName:f.name, lrcText:text, hasLrc:true, addedAt:Date.now()};
+        videoPlaylist.push(t);
+      }
+      await setLrcHandle(t.id, handle);
+    }
+    renderVideoPlaylist(); persistVideoPlaylist();
+    if(items.length) showToast(items.length+' video sözü eklendi');
+  }
+  document.getElementById('videoLrcMultiInput').addEventListener('change', (e)=>{
+    const items = Array.from(e.target.files||[]).map(file=>({file, handle:null}));
+    e.target.value = '';
+    addVideoLrc(items);
+  });
+
+  async function relinkVideoLrc(idx, file, handle){
+    const t = videoPlaylist[idx];
+    if(!t) return;
+    t.lrcText = await file.text(); t.lrcName = file.name; t.hasLrc = true;
+    await setLrcHandle(t.id, handle);
+    persistVideoPlaylist();
+    selectVideoTrack(idx);
+  }
   document.getElementById('relinkVideoLrcInput').addEventListener('change', (e)=>{
     const f = e.target.files[0];
     const idx = relinkVideoTargetIdx;
     relinkVideoTargetIdx = null;
-    if(!f || idx==null){ e.target.value=''; return; }
-    const reader = new FileReader();
-    reader.onload = ()=>{
-      videoPlaylist[idx].lrcText = reader.result;
-      videoPlaylist[idx].lrcName = f.name;
-      videoPlaylist[idx].hasLrc = true;
-      persistVideoPlaylist();
-      selectVideoTrack(idx);
-    };
-    reader.readAsText(f, 'UTF-8');
     e.target.value = '';
+    if(f && idx!=null) relinkVideoLrc(idx, f, null);
   });
 
   // An entry that only has an .lrc (no video yet) gets its link by tapping it.
@@ -4488,24 +4748,29 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
       row.innerHTML =
         '<div class="pl-main"><div class="pl-title">'+escapeHtml(t.title)+'</div>'+
         '<div class="pl-sub">'+lrcState+' · '+videoState+'</div></div>'+
+        (t.lrcText ? '' : '<span class="pl-lrc" title="Söz dosyası ekle">📝</span>')+
         '<span class="pl-del" data-i="'+i+'">✕</span>';
       row.querySelector('.pl-main').addEventListener('click', ()=>{
-        if(!t.ytId){ attachYoutubeToEntry(i); }
-        else if(!t.lrcText){ relinkVideoTargetIdx = i; document.getElementById('relinkVideoLrcInput').click(); }
-        else selectVideoTrack(i);
+        if(!t.ytId) attachYoutubeToEntry(i); else selectVideoTrack(i);
+      });
+      const addBtn = row.querySelector('.pl-lrc');
+      if(addBtn) addBtn.addEventListener('click', ()=>{
+        relinkVideoTargetIdx = i;
+        pickLrc(false, document.getElementById('relinkVideoLrcInput'), it=>{ relinkVideoTargetIdx = null; relinkVideoLrc(i, it[0].file, it[0].handle); });
       });
       row.querySelector('.pl-del').addEventListener('click', (e)=>{
         e.stopPropagation();
-        videoPlaylist.splice(i,1);
+        const [gone] = videoPlaylist.splice(i,1);
+        setLrcHandle(gone.id, null);
         if(currentVideoIdx===i) currentVideoIdx=-1;
         else if(i < currentVideoIdx) currentVideoIdx--;
-        renderVideoPlaylist(); persistVideoPlaylist();
+        renderVideoPlaylist(); persistVideoPlaylist(); updateTrackNavButtons();
       });
       body.appendChild(row);
     });
   }
 
-  function selectVideoTrack(i, autoPlay){
+  function selectVideoTrack(i, autoPlay, keepSheet){
     const t = videoPlaylist[i];
     if(!t || !t.ytId){ showToast('Bu kayıt için YouTube linki yok'); return; }
     if(ytReady) resumeRecord(ytResume, ytNow(), ytDur(), true);
@@ -4524,7 +4789,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     updateVideoStatusHint();
     updateNowPlaying();
     updateMediaSession({title: t.title});
-    libraryOverlay.classList.remove('show');
+    if(!keepSheet) libraryOverlay.classList.remove('show');
     renderVideoPlaylist();
   }
 
@@ -4646,6 +4911,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     if(playDocked) updatePlayFabPosition(); else if(playFloatPos) applyFloatPosition();
   }
   function enforceLandscapeFullscreenRule(){
+    if(lrcEditing) return;
     if(landscapeMQ.matches && isAnyFocusMode() && !document.fullscreenElement){
       enterRealFullscreen(); // rotate sırasında kullanıcı hareketi yoksa reddedilir → aşağıdaki dokunuş yakalayıcı devreye girer
     }
@@ -4665,7 +4931,7 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
   // yoksa ekrana ilk dokunuşta (parmak kalkınca) tam ekranı iste; geçerli bir kullanıcı hareketidir.
   ['pointerup','touchend','click'].forEach(ev=>{
     document.addEventListener(ev, ()=>{
-      if(landscapeMQ.matches && isAnyFocusMode() && !document.fullscreenElement){
+      if(!lrcEditing && landscapeMQ.matches && isAnyFocusMode() && !document.fullscreenElement){
         enterRealFullscreen();
         lockOrientationSafe('landscape');
       }
@@ -5379,6 +5645,162 @@ window.__fbLoadFallback = function(failedScriptEl, primaryName){
     statsBasePush();
     renderStats();
     showToast('Sıfırlama geri alındı');
+  });
+
+  // ================= LRC dosya tutamaçları =================
+  // Tutamaç yalnızca bu cihazda geçerlidir (IndexedDB); yedeğe ve buluta gitmez.
+  const CAN_OPEN = typeof window.showOpenFilePicker === 'function';
+  const CAN_SAVEAS = typeof window.showSaveFilePicker === 'function';
+  const LRC_TYPES = [{description:'Söz dosyası', accept:{'text/plain':['.lrc','.txt']}}];
+  const lrcHandleMem = new Map(); // IndexedDB kullanılamazsa oturum boyunca bellekte tut
+  async function setLrcHandle(id, handle){
+    if(handle) lrcHandleMem.set(id, handle); else lrcHandleMem.delete(id);
+    try{ if(handle) await fsSet('lrc:'+id, handle); else await fsDel('lrc:'+id); }catch(e){}
+  }
+  async function getLrcHandle(id){
+    if(lrcHandleMem.has(id)) return lrcHandleMem.get(id);
+    try{ return (await fsGet('lrc:'+id)) || null; }catch(e){ return null; }
+  }
+  async function pickLrc(multiple, fallbackInput, done){
+    if(!CAN_OPEN){ fallbackInput.click(); return; }
+    let items;
+    try{
+      const handles = await window.showOpenFilePicker({multiple, types:LRC_TYPES, id:'syncpod-lrc'});
+      items = await Promise.all(handles.map(async handle=>({handle, file:await handle.getFile()})));
+    }catch(e){
+      if(!e || e.name !== 'AbortError') fallbackInput.click();
+      return;
+    }
+    done(items);
+  }
+  async function writeHandle(handle, text){
+    let perm = 'granted';
+    if(handle.queryPermission) perm = await handle.queryPermission({mode:'readwrite'});
+    if(perm !== 'granted' && handle.requestPermission) perm = await handle.requestPermission({mode:'readwrite'});
+    if(perm !== 'granted') throw new Error('yazma izni verilmedi');
+    const w = await handle.createWritable();
+    await w.write(text);
+    await w.close();
+  }
+
+  // ================= LRC düzenleyici =================
+  const lrcEditorEl = document.getElementById('lrcEditor');
+  const lrcTextarea = document.getElementById('lrcTextarea');
+  const lrcFileOverlay = document.getElementById('lrcFileOverlay');
+  let edit = null;      // {entry, video, original, crlf, handle, wasPlaying}
+  let pendingFile = null; // {entry, text, name}
+
+  function fitEditor(){
+    const vv = window.visualViewport;
+    if(vv){ lrcEditorEl.style.height = vv.height+'px'; lrcEditorEl.style.top = vv.offsetTop+'px'; }
+  }
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', ()=>{ if(lrcEditing) fitEditor(); });
+    window.visualViewport.addEventListener('scroll', ()=>{ if(lrcEditing) fitEditor(); });
+  }
+  async function openLrcEditor(){
+    const video = isVideoMode();
+    const entry = video ? videoPlaylist[currentVideoIdx] : playlist[currentTrackIdx];
+    if(!entry){ showToast(video ? 'Önce listeden bir video seç' : 'Önce listeden bir parça seç'); return; }
+    if(lrcEditing) return;
+    lrcEditing = true;
+    const wasPlaying = !isPaused();
+    if(wasPlaying) mediaPause();
+    if(pendingSeek){ clearTimeout(pendingSeek.timer); pendingSeek = null; }
+    if(selectedLines.length){ wasPlayingBeforeSelection = false; clearSelection(); }
+    const original = entry.lrcText || '';
+    edit = {entry, video, original, crlf:/\r\n/.test(original), handle:null, wasPlaying};
+    lrcTextarea.value = original;
+    edit.shown = lrcTextarea.value;
+    document.getElementById('lrcEditorTitle').textContent = entry.lrcName || entry.title;
+    document.body.classList.add('lrc-editing');
+    lrcEditorEl.classList.add('show');
+    fitEditor();
+    // Tutamacı şimdiden al: izin isteği "Kaydet" dokunuşuna hemen bağlı kalsın
+    const session = edit;
+    const h = await getLrcHandle(entry.id);
+    if(h && h.name === entry.lrcName) session.handle = h;
+  }
+  function closeLrcEditor(){
+    const wasPlaying = edit && edit.wasPlaying;
+    edit = null;
+    lrcTextarea.blur();
+    lrcEditorEl.classList.remove('show');
+    document.body.classList.remove('lrc-editing');
+    lrcEditing = false;
+    if(wasPlaying) safePlay();
+    setTimeout(()=>{ enforceLandscapeFullscreenRule(); refreshFabPositions(); refreshLyricsAfterReveal(); }, 350);
+  }
+  function lrcFileName(entry){
+    return entry.lrcName || (String(entry.title||'sozler').replace(/[\\/:*?"<>|]+/g,' ').trim()+'.lrc');
+  }
+  async function saveLrcEdit(){
+    const ed = edit;
+    if(!ed) return;
+    if(lrcTextarea.value === ed.shown){ closeLrcEditor(); return; }
+    const text = ed.crlf ? lrcTextarea.value.replace(/\n/g,'\r\n') : lrcTextarea.value;
+    if(!text.trim()){ showToast('Boş metin kaydedilmez'); return; }
+    if(!parseLRC(text).length && !confirm('Metinde hiç [dk:sn] zaman damgası yok; sözler görünmeyecek. Yine de kaydedilsin mi?')) return;
+    if(ed.original.includes('\uFFFD') && !confirm('Bu dosyada okunamayan karakterler var (UTF-8 olmayabilir). Üzerine yazılırsa kalıcı olarak bozulurlar. Devam edilsin mi?')) return;
+    // Dosyaya yazmayı önce başlat (kullanıcı dokunuşu henüz geçerliyken)
+    let writeError = null;
+    const writing = ed.handle ? writeHandle(ed.handle, text).then(()=>true).catch(e=>{ writeError = e; return false; }) : Promise.resolve(false);
+    const entry = ed.entry;
+    entry.lrcName = lrcFileName(entry);
+    entry.lrcText = text; entry.hasLrc = true;
+    const isCurrent = entry === (ed.video ? videoPlaylist[currentVideoIdx] : playlist[currentTrackIdx]);
+    if(isCurrent){
+      if(ed.video) videoLrcLines = parseLRC(text); else podcastLrcLines = parseLRC(text);
+      if(ed.video === isVideoMode()){ currentLineIdx = -1; renderLyrics(); updateActiveLine(); }
+    }
+    if(ed.video){ persistVideoPlaylist(); renderVideoPlaylist(); } else { persistPlaylist(); renderPlaylist(); }
+    const written = await writing;
+    closeLrcEditor();
+    if(written){ showToast('Kaydedildi, telefondaki dosya güncellendi'); return; }
+    pendingFile = {entry, text, name:entry.lrcName};
+    document.getElementById('lrcFileInfo').textContent =
+      'Uygulamaya kaydedildi ama telefondaki "'+entry.lrcName+'" güncellenmedi'+(writeError ? ' ('+writeError.message+').' : '.')+
+      (CAN_OPEN ? '' : ' Bu tarayıcı dosyanın üzerine yazmayı desteklemiyor; indirebilirsin.');
+    document.getElementById('lrcPickOrigBtn').style.display = CAN_OPEN ? '' : 'none';
+    document.getElementById('lrcSaveAsBtn').style.display = CAN_SAVEAS ? '' : 'none';
+    lrcFileOverlay.classList.add('show');
+  }
+  async function finishFileWrite(handle){
+    const p = pendingFile;
+    await writeHandle(handle, p.text);
+    p.entry.lrcName = handle.name;
+    await setLrcHandle(p.entry.id, handle);
+    if(playlist.includes(p.entry)) persistPlaylist(); else persistVideoPlaylist();
+    lrcFileOverlay.classList.remove('show');
+    showToast('Dosya kaydedildi: '+handle.name);
+  }
+  function fileError(e){ if(!e || e.name !== 'AbortError') showToast('Dosya yazılamadı: '+((e && e.message) || e)); }
+  document.getElementById('lrcPickOrigBtn').addEventListener('click', async ()=>{
+    try{
+      const [h] = await window.showOpenFilePicker({types:LRC_TYPES, id:'syncpod-lrc'});
+      if(h.name !== pendingFile.name && !confirm('Seçtiğin dosya "'+h.name+'", beklenen "'+pendingFile.name+'". Yine de üzerine yazılsın mı?')) return;
+      await finishFileWrite(h);
+    }catch(e){ fileError(e); }
+  });
+  document.getElementById('lrcSaveAsBtn').addEventListener('click', async ()=>{
+    try{ await finishFileWrite(await window.showSaveFilePicker({suggestedName:pendingFile.name, types:LRC_TYPES})); }
+    catch(e){ fileError(e); }
+  });
+  document.getElementById('lrcDownloadBtn').addEventListener('click', ()=>{
+    const url = URL.createObjectURL(new Blob([pendingFile.text], {type:'application/octet-stream'}));
+    const a = document.createElement('a');
+    a.href = url; a.download = pendingFile.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=> URL.revokeObjectURL(url), 4000);
+    lrcFileOverlay.classList.remove('show');
+  });
+  document.getElementById('closeLrcFile').addEventListener('click', ()=> lrcFileOverlay.classList.remove('show'));
+  lrcFileOverlay.addEventListener('click', e=>{ if(e.target===lrcFileOverlay) lrcFileOverlay.classList.remove('show'); });
+  document.getElementById('lrcEditBtn').addEventListener('click', openLrcEditor);
+  document.getElementById('lrcSaveBtn').addEventListener('click', saveLrcEdit);
+  document.getElementById('lrcCancelBtn').addEventListener('click', ()=>{
+    if(edit && lrcTextarea.value !== edit.shown && !confirm('Değişiklikler kaydedilmeden çıkılsın mı?')) return;
+    closeLrcEditor();
   });
 
   // ================= Init =================
